@@ -20,7 +20,7 @@ export default function Topbar() {
   const [searchText, setSearchText] = useState('')
   const [selectedTrade, setSelectedTrade] = useState(null)
   const searchInput = useRef(null)
-  const { range, setRange, customStart, setCustomStart, customEnd, setCustomEnd, dark, setThemeChoice, account, setAccount, setSidebarOpen, setAddTradeOpen, setEditingTrade, saveStatus, trades, notes, playbooks, settings, accountTrades, deleteTrade, updateTrade, toast } = useJournal()
+  const { range, setRange, customStart, setCustomStart, customEnd, setCustomEnd, dark, setThemeChoice, account, setAccount, sidebarOpen, setSidebarOpen, setAddTradeOpen, setEditingTrade, saveStatus, trades, notes, playbooks, settings, accountTrades, deleteTrade, updateTrade, toast } = useJournal()
   const { profile, user } = useAuth()
   const displayName = profile?.display_name || user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || 'Trader'
   const title = titles[location.pathname] || titles['/']
@@ -66,6 +66,7 @@ export default function Topbar() {
       if (event.key === 'Escape') {
         setSearchOpen(false)
         setNotificationOpen(false)
+        setSidebarOpen(false)
       }
     }
     window.addEventListener('tradejournal:open-search', openSearch)
@@ -89,7 +90,7 @@ export default function Topbar() {
   return (
     <header className={`topbar${['/journal', '/notebook'].includes(location.pathname) ? ' page-title-scale' : ''}`}>
       <div className="topbar-heading">
-        <button className="icon-button menu-button" aria-label="Open menu" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
+        <button className="icon-button menu-button" aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="app-sidebar" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button>
         <div><h1>{location.pathname === '/' ? `${greeting}, ${displayName}` : title[0]}</h1><p>{title[1]}</p></div>
       </div>
       <div className="topbar-actions">
