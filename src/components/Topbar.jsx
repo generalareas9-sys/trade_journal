@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, Check, ChevronDown, Command, Menu, Moon, Plus, Search, Sun, X } from 'lucide-react'
+import { Check, ChevronDown, Command, Menu, Moon, Plus, Search, Sun, X } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
 import { accounts } from '../data/mockData'
@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useJournal } from '../hooks/useJournal'
 import DateRangePicker from './DateRangePicker'
 import TradeDrawer from './TradeDrawer'
+import NotificationCenter from './NotificationCenter'
 import { currency } from '../utils/trading'
 
 const titles = { '/': ['Dashboard', 'Your trading performance at a glance.'], '/home': ['Home', 'Your trading workspace and recommended next steps.'], '/journal': ['Daily journal', 'Reflect on your sessions and build better habits.'], '/trades': ['Trade log', 'Review every trade, detail by detail.'], '/import': ['Import trades', 'Bring your broker history into your journal.'], '/reports': ['Reports', 'Understand your edge with a deeper performance breakdown.'], '/weekly-review': ['Weekly review', 'Review your performance, discipline, and lessons week by week.'], '/progress-tracker': ['Progress tracker', 'Build consistency by tracking your daily trading habits.'], '/notebook': ['Notebook', 'Keep your trading ideas and learnings in one place.'], '/playbooks': ['Playbooks', 'Your best setups, documented and ready to repeat.'], '/backtesting': ['Backtesting', 'Test your strategies with historical setups.'], '/settings': ['Settings', 'Manage your workspace and preferences.'] }
@@ -100,13 +101,7 @@ export default function Topbar() {
           <button className="account-select" onClick={() => setAccountOpen((open) => !open)}><span className="account-dot" /><span>{account === 'all' ? 'All accounts' : accounts.find((item) => item.id === account)?.name}</span><ChevronDown size={14} /></button>
           {accountOpen && <div className="account-menu"><button onClick={() => { setAccount('all'); setAccountOpen(false) }}><span className="account-dot" />All accounts<small>Combined</small></button>{accounts.map((item) => <button key={item.id} onClick={() => { setAccount(item.id); setAccountOpen(false) }}><span className="account-dot" />{item.name}<small>{item.broker}</small></button>)}</div>}
         </div>
-        <div className="notification-wrap">
-          <button className="icon-button notification-button" aria-label="Notifications" aria-expanded={notificationOpen} onClick={() => setNotificationOpen((open) => !open)}><Bell size={18} />{notifications.length > 0 && <i />}</button>
-          {notificationOpen && <div className="notification-menu" role="menu" aria-label="Notifications">
-            <div className="notification-menu-head"><strong>Notifications</strong><span>Local</span></div>
-            {notifications.length ? notifications.map((notification, index) => <button key={index} role="menuitem" onClick={() => { setNotificationOpen(false); navigate(notification.route) }}><strong>{notification.title}</strong><small>{notification.text}</small></button>) : <p className="notification-empty">You’re all caught up.</p>}
-          </div>}
-        </div>
+        <NotificationCenter localNotifications={notifications} open={notificationOpen} onOpenChange={setNotificationOpen} />
         <button className="icon-button search-button" aria-label="Search TradeJournal" title="Search (Ctrl+K)" onClick={() => setSearchOpen(true)}><Search size={18} /></button>
         <button className="icon-button theme-button" aria-label="Toggle theme" onClick={() => setThemeChoice(dark ? 'light' : 'dark')}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
         <button className="button-primary add-trade-button" onClick={() => { setEditingTrade(null); setAddTradeOpen(true) }}><Plus size={17} /><span>Add trade</span></button>
