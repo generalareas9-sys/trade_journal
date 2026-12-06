@@ -1,5 +1,5 @@
-import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { sendEmail } from './email.ts'
+﻿import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { sendCustomerEmail } from './email.ts'
 
 export type PaymentEmailEvent = 'approved' | 'rejected'
 
@@ -227,7 +227,7 @@ function buildCustomerEmail(details: PaymentEmailDetails) {
     const customerName = plainText(details.customerName).slice(0, 120) || 'Trader'
     const content = renderEmail(
       `Congratulations, ${customerName}!`,
-      'Your payment has been verified and approved. Your TradeJournal AI subscription is now active.',
+      'Your payment has been verified and approved. Your TradeJournal AI subscription is now active. Congratulations! Welcome to TradeJournal AI!',
       [
         ['Customer name', customerName],
         ['Plan', plan],
@@ -301,12 +301,12 @@ async function sendWithRetries(admin: SupabaseClient, row: EmailRow, details: Om
     try {
       if (!row.recipient) throw new Error('The customer account does not have a valid email address.')
       const email = buildCustomerEmail({ ...details, recipient: row.recipient, deliveryKey: row.delivery_key })
-      const result = await sendEmail({
+      const result = await sendCustomerEmail({
         to: row.recipient,
         subject: email.subject,
         html: email.html,
         text: email.text,
-        idempotencyKey: `${row.delivery_key}:${details.event}`,
+        idempotencyKey: row.delivery_key,
       })
       try {
         await updateNotification(admin, row.id, {
