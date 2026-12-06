@@ -56,7 +56,7 @@ export default function Sidebar({ collapsed, onCollapse }) {
   return (
     <>
       {sidebarOpen && <button className="mobile-scrim" aria-label="Close menu" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''} ${sidebarOpen ? 'sidebar-mobile-open' : ''}`}>
+      <aside id="app-sidebar" className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''} ${sidebarOpen ? 'sidebar-mobile-open' : ''}`}>
         <div className="brand-row">
           <img className="brand-mark" src="/bear-logo.png" alt="TradeJournal" />
           {!collapsed && <span className="brand-name">Trade<span>Journal</span></span>}
