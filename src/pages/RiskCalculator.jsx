@@ -21,9 +21,10 @@ import '../risk-calculator.css'
 
 const lotStepOptions = ['0.001', '0.01', '0.1', '1']
 const defaultSymbol = Object.keys(symbolPointValues)[0] || ''
-const knownSymbols = Object.keys(symbolPointValues)
+const knownSymbols = [...Object.keys(symbolPointValues), 'XAUUSDm', 'XAUUSDc']
 const createInitialForm = () => ({
   balance: '',
+  accountCurrency: 'USD',
   riskMode: 'percent',
   riskValue: '1',
   symbol: defaultSymbol,
@@ -43,11 +44,24 @@ const numberFrom = (value) => {
   return trimmed === '' ? null : Number(trimmed)
 }
 const validNumber = (value) => value !== null && Number.isFinite(value)
-const money = (value) => Number.isFinite(value)
-  ? `$${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  : '—'
-const signedMoney = (value) => Number.isFinite(value)
-  ? `${value < 0 ? '-' : ''}${money(value)}`
+const convertCurrencyInput = (value, fromCurrency, toCurrency) => {
+  if (value === '' || fromCurrency === toCurrency) return value
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return value
+  return String(fromCurrency === 'USC' ? amount / 100 : amount * 100)
+}
+const money = (value, accountCurrency = 'USD') => {
+  if (!Number.isFinite(value)) return '—'
+  const amount = Math.abs(value)
+  if (accountCurrency !== 'USC') {
+    return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+  const cents = (amount * 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const usd = amount.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+  return `USC ${cents} ($${usd})`
+}
+const signedMoney = (value, accountCurrency = 'USD') => Number.isFinite(value)
+  ? `${value < 0 ? '-' : ''}${money(value, accountCurrency)}`
   : '—'
 const stepDigits = (step) => (String(step).split('.')[1] || '').length
 const formatLots = (value, step) => {
@@ -75,8 +89,8 @@ const resolveContractSize = (symbolName) => {
   return { known: false, contractSize: null }
 }
 
-function Field({ label, name, value, onChange, type = 'number', hint, ...props }) {
-  return <label className="rc-field" htmlFor={`rc-${name}`}>
+function Field({ label, name, value, onChange, type = 'number', hint, fieldClassName = '', ...props }) {
+  return <label className={`rc-field ${fieldClassName}`} htmlFor={`rc-${name}`}>
     <span>{label}{hint && <small className="rc-field-hint">{hint}</small>}</span>
     <input id={`rc-${name}`} name={name} type={type} value={value} onChange={onChange} {...props} />
   </label>
@@ -160,11 +174,42 @@ export default function RiskCalculator() {
       if (key === 'symbol') {
         const nextSymbol = value
         const resolved = nextSymbol && nextSymbol !== '__custom__' ? resolveContractSize(nextSymbol) : { known: false, contractSize: null }
+        const nextCurrency = nextSymbol === 'XAUUSDc'
+          ? 'USC'
+          : nextSymbol === 'XAUUSDm'
+            ? 'USD'
+            : current.accountCurrency || 'USD'
+        const goldContractSize = nextSymbol === 'XAUUSDc' ? '1' : '100'
         return {
           ...current,
           symbol: nextSymbol,
+          accountCurrency: nextCurrency,
+          balance: convertCurrencyInput(current.balance, current.accountCurrency || 'USD', nextCurrency),
+          riskValue: current.riskMode === 'amount'
+            ? convertCurrencyInput(current.riskValue, current.accountCurrency || 'USD', nextCurrency)
+            : current.riskValue,
+          feesPerUnit: convertCurrencyInput(current.feesPerUnit, current.accountCurrency || 'USD', nextCurrency),
           customSymbol: nextSymbol === '__custom__' ? current.customSymbol : '',
-          contractSize: nextSymbol !== '__custom__' && resolved.known ? String(resolved.contractSize) : current.contractSize,
+          contractSize: ['XAUUSDm', 'XAUUSDc'].includes(nextSymbol)
+            ? goldContractSize
+            : nextSymbol === 'XAUUSD'
+              ? current.accountCurrency === 'USC' ? '1' : '100'
+            : nextSymbol !== '__custom__' && resolved.known ? String(resolved.contractSize) : current.contractSize,
+        }
+      }
+
+      if (key === 'accountCurrency') {
+        const nextSymbol = value === 'USC' ? 'XAUUSDc' : 'XAUUSDm'
+        return {
+          ...current,
+          accountCurrency: value,
+          symbol: nextSymbol,
+          contractSize: value === 'USC' ? '1' : '100',
+          balance: convertCurrencyInput(current.balance, current.accountCurrency || 'USD', value),
+          riskValue: current.riskMode === 'amount'
+            ? convertCurrencyInput(current.riskValue, current.accountCurrency || 'USD', value)
+            : current.riskValue,
+          feesPerUnit: convertCurrencyInput(current.feesPerUnit, current.accountCurrency || 'USD', value),
         }
       }
 
@@ -188,12 +233,18 @@ export default function RiskCalculator() {
   }
 
   const calculation = useMemo(() => {
-    const balance = numberFrom(form.balance)
-    const riskValue = numberFrom(form.riskValue)
+    const enteredBalance = numberFrom(form.balance)
+    const enteredRiskValue = numberFrom(form.riskValue)
+    const accountCurrency = form.accountCurrency === 'USC' ? 'USC' : 'USD'
+    const balance = accountCurrency === 'USC' ? enteredBalance / 100 : enteredBalance
+    const riskValue = accountCurrency === 'USC' && form.riskMode === 'amount'
+      ? enteredRiskValue / 100
+      : enteredRiskValue
     const entry = numberFrom(form.entry)
     const stop = numberFrom(form.stop)
     const target = numberFrom(form.target)
-    const feesPerUnit = form.feesPerUnit === '' ? 0 : numberFrom(form.feesPerUnit)
+    const enteredFeesPerUnit = form.feesPerUnit === '' ? 0 : numberFrom(form.feesPerUnit)
+    const feesPerUnit = accountCurrency === 'USC' ? enteredFeesPerUnit / 100 : enteredFeesPerUnit
     const contractSizeInput = numberFrom(form.contractSize)
     const lotStep = Number(form.lotStep) || 0.01
 
@@ -205,8 +256,11 @@ export default function RiskCalculator() {
 
     const selectedSymbol = form.symbol === '__custom__' ? form.customSymbol : form.symbol
     const symbolMeta = resolveContractSize(selectedSymbol)
-    const contractSize = symbolMeta.known ? symbolMeta.contractSize : contractSizeInput
-    if (!symbolMeta.known && (!validNumber(contractSizeInput) || contractSizeInput <= 0)) {
+    const usesExplicitGoldContractSize = ['XAUUSD', 'XAUUSDm', 'XAUUSDc'].includes(selectedSymbol)
+    const contractSize = usesExplicitGoldContractSize
+      ? contractSizeInput
+      : symbolMeta.known ? symbolMeta.contractSize : contractSizeInput
+    if ((!symbolMeta.known || usesExplicitGoldContractSize) && (!validNumber(contractSizeInput) || contractSizeInput <= 0)) {
       return { error: 'Enter a contract size for this symbol.' }
     }
     if (!Number.isFinite(contractSize) || contractSize <= 0) return { error: 'Enter a valid contract size.' }
@@ -262,6 +316,7 @@ export default function RiskCalculator() {
 
     return {
       balance,
+      accountCurrency,
       riskBudget,
       contractSize,
       stopDistance,
@@ -292,15 +347,15 @@ export default function RiskCalculator() {
     const ratioLine = calculation.rewardDistance === null ? 'Risk-to-reward: Not set' : `Risk-to-reward: 1 : ${(calculation.rewardRatio ?? 0).toFixed(2)}`
     const profitLine = calculation.rewardDistance === null
       ? 'Potential profit: Not set'
-      : `Potential profit: ${money(calculation.roundedProfit)} (exact ${money(calculation.exactProfit)})`
+      : `Potential profit: ${money(calculation.roundedProfit, calculation.accountCurrency)} (exact ${money(calculation.exactProfit, calculation.accountCurrency)})`
     const riskText = calculation.roundedLots === calculation.exactLots
-      ? `Actual risk at rounded lot size: ${money(calculation.actualRisk)}`
-      : `Actual risk at rounded lot size: ${money(calculation.actualRisk)} (exact risk ${money(calculation.riskBudget)})`
+      ? `Actual risk at rounded lot size: ${money(calculation.actualRisk, calculation.accountCurrency)}`
+      : `Actual risk at rounded lot size: ${money(calculation.actualRisk, calculation.accountCurrency)} (exact risk ${money(calculation.riskBudget, calculation.accountCurrency)})`
 
     const lines = [
       'Risk calculator summary',
-      `Account balance: ${money(calculation.balance)}`,
-      `Risk amount: ${money(calculation.riskBudget)}`,
+      `Account balance: ${money(calculation.balance, calculation.accountCurrency)}`,
+      `Risk amount: ${money(calculation.riskBudget, calculation.accountCurrency)}`,
       `Symbol: ${selectedSymbol}`,
       `Contract size: ${calculation.contractSize}`,
       `Lot step: ${formatLots(calculation.lotStep, calculation.lotStep)}`,
@@ -311,7 +366,7 @@ export default function RiskCalculator() {
       riskText,
       ratioLine,
       profitLine,
-      `Potential loss: ${signedMoney(calculation.roundedPotentialLoss)}`,
+      `Potential loss: ${signedMoney(calculation.roundedPotentialLoss, calculation.accountCurrency)}`,
       `Break-even win rate: ${calculation.breakEvenRate === null ? 'Not set' : `${calculation.breakEvenRate.toFixed(1)}%`}`,
       'Calculator only. Not financial advice.',
     ]
@@ -349,6 +404,7 @@ export default function RiskCalculator() {
       title: `${selectedSymbol} ${form.side} · ${new Date().toLocaleDateString()}`,
       inputs: {
         balance: form.balance,
+        accountCurrency: calculation.accountCurrency,
         riskMode: form.riskMode,
         riskValue: form.riskValue,
         symbol: selectedSymbol,
@@ -357,7 +413,7 @@ export default function RiskCalculator() {
         stop: form.stop,
         target: form.target,
         feesPerUnit: form.feesPerUnit,
-        contractSize: form.contractSize,
+        contractSize: String(calculation.contractSize),
         lotStep: form.lotStep,
       },
       results: {
@@ -399,13 +455,15 @@ export default function RiskCalculator() {
   const rewardShare = 100 - riskShare
 
   const showCustomSymbol = form.symbol === '__custom__'
+  const isGoldCurrencySymbol = ['XAUUSDm', 'XAUUSDc'].includes(form.symbol)
+  const accountCurrency = form.accountCurrency === 'USC' ? 'USC' : 'USD'
   const outputTiles = [
     { label: 'Stop-loss distance', value: calculation.error ? '—' : calculation.stopDistance.toFixed(3), detail: 'Absolute price move', tone: 'blue', icon: Ruler },
-    { label: 'Recommended lot size', value: calculation.error ? '—' : formatLots(calculation.roundedLots, calculation.lotStep), detail: calculation.error ? '' : `Exact: ${formatExactLots(calculation.exactLots)} lots · actual risk ${money(calculation.actualRisk)}`, tone: 'blue', icon: Scale },
-    { label: 'Risk amount', value: calculation.error ? '—' : money(calculation.riskBudget), detail: calculation.error ? '' : `${((calculation.riskBudget / calculation.balance) * 100).toFixed(2)}% of account`, tone: 'purple', icon: Wallet },
+    { label: 'Recommended lot size', value: calculation.error ? '—' : formatLots(calculation.roundedLots, calculation.lotStep), detail: calculation.error ? '' : `Exact: ${formatExactLots(calculation.exactLots)} lots · actual risk ${money(calculation.actualRisk, calculation.accountCurrency)}`, tone: 'blue', icon: Scale },
+    { label: 'Risk amount', value: calculation.error ? '—' : money(calculation.riskBudget, calculation.accountCurrency), detail: calculation.error ? '' : `${((calculation.riskBudget / calculation.balance) * 100).toFixed(2)}% of account`, tone: 'purple', icon: Wallet },
     ...(calculation.rewardDistance === null ? [] : [{ label: 'Risk-to-reward', value: calculation.error ? '—' : ratioLabel, detail: calculation.error ? '' : `${formatLots(calculation.rewardDistance, 2)} reward distance`, tone: 'neutral', icon: Scale }]),
-    ...(calculation.rewardDistance === null ? [] : [{ label: 'Potential profit', value: calculation.error ? '—' : money(calculation.roundedProfit), detail: calculation.error ? '' : `Exact: ${money(calculation.exactProfit)}`, tone: 'green', icon: TrendingUp }]),
-    { label: 'Potential loss', value: calculation.error ? '—' : signedMoney(calculation.roundedPotentialLoss), detail: calculation.error ? '' : `Exact: ${signedMoney(calculation.exactPotentialLoss)}`, tone: 'red', icon: TrendingDown },
+    ...(calculation.rewardDistance === null ? [] : [{ label: 'Potential profit', value: calculation.error ? '—' : money(calculation.roundedProfit, calculation.accountCurrency), detail: calculation.error ? '' : `Exact: ${money(calculation.exactProfit, calculation.accountCurrency)}`, tone: 'green', icon: TrendingUp }]),
+    { label: 'Potential loss', value: calculation.error ? '—' : signedMoney(calculation.roundedPotentialLoss, calculation.accountCurrency), detail: calculation.error ? '' : `Exact: ${signedMoney(calculation.exactPotentialLoss, calculation.accountCurrency)}`, tone: 'red', icon: TrendingDown },
     { label: 'Break-even win rate', value: calculation.error || calculation.breakEvenRate === null ? '—' : `${calculation.breakEvenRate.toFixed(1)}%`, detail: calculation.error || calculation.breakEvenRate === null ? '' : 'Required wins to break even', tone: 'neutral', icon: Target },
   ]
 
@@ -422,33 +480,44 @@ export default function RiskCalculator() {
     <div className="rc-layout">
       <section className={`rc-card rc-input-card rc-enter rc-enter-1${calculation.error ? ' rc-has-error' : ''}`} aria-labelledby="rc-input-title">
         <div className="rc-section-heading"><div><h3 id="rc-input-title">Trade details</h3><p>Enter your account and planned trade prices.</p></div></div>
-        {draft.wasRestored && <div role="status"><span>Draft restored from {draft.formatDraftTime(draft.savedAt)}</span> <button type="button" onClick={() => { draft.clearDraft(createInitialForm()); setFormState(createInitialForm()) }}>Discard draft</button></div>}
         <div className="rc-fields">
-          <Field label="Account balance ($)" hint="USD" name="balance" value={form.balance} onChange={(event) => update('balance', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="e.g. 25000" />
           <div className="rc-field">
-            <span id="rc-risk-label">Risk per trade <small className="rc-field-hint">{form.riskMode === 'percent' ? 'Percent of balance' : 'USD'}</small></span>
-            <div className="rc-risk-control">
-              <input aria-labelledby="rc-risk-label" name="riskValue" type="number" min="0" step="any" inputMode="decimal" value={form.riskValue} onChange={(event) => update('riskValue', event.target.value)} />
-              <div className="rc-toggle" role="group" aria-label="Risk input type">
-                <button type="button" aria-pressed={form.riskMode === 'percent'} className={form.riskMode === 'percent' ? 'selected' : ''} onClick={() => update('riskMode', 'percent')}>%</button>
-                <button type="button" aria-pressed={form.riskMode === 'amount'} className={form.riskMode === 'amount' ? 'selected' : ''} onClick={() => update('riskMode', 'amount')}>$</button>
+            <div className="rc-field-header">
+              <label htmlFor="rc-balance">Account balance ({accountCurrency === 'USC' ? 'USC' : '$'})</label>
+              <div className="rc-toggle" role="group" aria-label="Account currency">
+                <button type="button" aria-pressed={accountCurrency === 'USD'} className={accountCurrency === 'USD' ? 'selected' : ''} onClick={() => update('accountCurrency', 'USD')}>USD</button>
+                <button type="button" aria-pressed={accountCurrency === 'USC'} className={accountCurrency === 'USC' ? 'selected' : ''} onClick={() => update('accountCurrency', 'USC')}>USC</button>
               </div>
             </div>
+            <input id="rc-balance" name="balance" type="number" value={form.balance} onChange={(event) => update('balance', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="e.g. 25000" />
+          </div>
+          <div className="rc-field">
+            <div className="rc-field-header rc-risk-header">
+              <span id="rc-risk-label" className="rc-risk-label">
+                <span>Risk per trade</span>
+                <small className="rc-field-hint">{form.riskMode === 'percent' ? 'Percent of balance' : accountCurrency}</small>
+              </span>
+              <div className="rc-toggle" role="group" aria-label="Risk input type">
+                <button type="button" aria-pressed={form.riskMode === 'percent'} className={form.riskMode === 'percent' ? 'selected' : ''} onClick={() => update('riskMode', 'percent')}>%</button>
+                <button type="button" aria-pressed={form.riskMode === 'amount'} className={form.riskMode === 'amount' ? 'selected' : ''} onClick={() => update('riskMode', 'amount')}>{accountCurrency === 'USC' ? 'USC' : '$'}</button>
+              </div>
+            </div>
+            <input aria-labelledby="rc-risk-label" name="riskValue" type="number" min="0" step="any" inputMode="decimal" value={form.riskValue} onChange={(event) => update('riskValue', event.target.value)} />
           </div>
 
           <label className="rc-field" htmlFor="rc-symbol"><span>Symbol</span><select id="rc-symbol" name="symbol" value={form.symbol} onChange={(event) => update('symbol', event.target.value)}>
             {knownSymbols.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
             <option value="__custom__">Custom symbol</option>
           </select></label>
-          {showCustomSymbol && <Field label="Custom symbol" name="customSymbol" value={form.customSymbol} onChange={(event) => update('customSymbol', event.target.value)} placeholder="e.g. XAUUSDm" />}
-          <Field label="Contract size" hint="Units per lot" name="contractSize" value={form.contractSize} onChange={(event) => update('contractSize', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="e.g. 100" />
+          <Field label="Contract size" hint="Units per lot" name="contractSize" value={form.contractSize} onChange={(event) => update('contractSize', event.target.value)} readOnly={isGoldCurrencySymbol} min="0" step="any" inputMode="decimal" placeholder="e.g. 100" />
+          {showCustomSymbol && <Field fieldClassName="rc-custom-symbol-field" label="Custom symbol" name="customSymbol" value={form.customSymbol} onChange={(event) => update('customSymbol', event.target.value)} placeholder="e.g. XAUUSDm" />}
 
           <label className="rc-field" htmlFor="rc-side"><span>Side</span><select className={`rc-side-select rc-side-${form.side.toLowerCase()}`} id="rc-side" name="side" value={form.side} onChange={(event) => update('side', event.target.value)}><option value="Buy">Buy</option><option value="Sell">Sell</option></select></label>
           <label className="rc-field" htmlFor="rc-lot-step"><span>Lot step <small className="rc-field-hint">Lots</small></span><select id="rc-lot-step" name="lotStep" value={form.lotStep} onChange={(event) => update('lotStep', event.target.value)}>{lotStepOptions.map((step) => <option key={step} value={step}>{step}</option>)}</select></label>
           <Field label="Entry price" hint="Price points" name="entry" value={form.entry} onChange={(event) => update('entry', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="Entry price" />
           <Field label="Stop-loss price" hint="Price points" name="stop" value={form.stop} onChange={(event) => update('stop', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="Stop price" />
           <Field label="Take-profit price (optional)" hint="Price points" name="target" value={form.target} onChange={(event) => update('target', event.target.value)} min="0" step="any" inputMode="decimal" placeholder="Target price" />
-          <Field label="Fees per unit ($, optional)" hint="USD" name="feesPerUnit" value={form.feesPerUnit} onChange={(event) => update('feesPerUnit', event.target.value)} min="0" step="any" inputMode="decimal" />
+          <Field label={`Fees per unit (${accountCurrency === 'USC' ? 'USC' : '$'}, optional)`} hint={accountCurrency} name="feesPerUnit" value={form.feesPerUnit} onChange={(event) => update('feesPerUnit', event.target.value)} min="0" step="any" inputMode="decimal" />
         </div>
         {hasDailyLimit && <div className="rc-daily-limit"><ShieldAlert size={16} /><span>Daily loss limit in settings</span><strong>{money(configuredDailyLimit)}</strong></div>}
         <p className="rc-disclaimer">Calculator only. Not financial advice.</p>
@@ -463,7 +532,7 @@ export default function RiskCalculator() {
             <span className="rc-lot-hero-label">Recommended lot size</span>
             <strong>{calculation.error ? '—' : formatLots(calculation.roundedLots, calculation.lotStep)}</strong>
             <small>{calculation.error ? 'Exact lot size unavailable' : `Exact: ${formatExactLots(calculation.exactLots)} lots`}</small>
-            <small>{calculation.error ? 'Actual risk unavailable' : `Actual risk at this size: ${money(calculation.actualRisk)}`}</small>
+            <small>{calculation.error ? 'Actual risk unavailable' : `Actual risk at this size: ${money(calculation.actualRisk, calculation.accountCurrency)}`}</small>
           </div>
           <button type="button" className="rc-copy-lots" onClick={() => void copyLots()} disabled={Boolean(calculation.error)}><Copy size={16} />Copy lots</button>
         </div>
@@ -482,7 +551,7 @@ export default function RiskCalculator() {
               <span className="rc-rr-risk" style={{ width: `${riskShare}%` }} />
               <span className="rc-rr-reward" style={{ width: `${rewardShare}%` }} />
             </div>
-            <div className="rc-rr-labels"><span>Risk · {money(calculation.actualRisk)}</span><span>Reward · {money(calculation.roundedProfit)}</span></div>
+            <div className="rc-rr-labels"><span>Risk · {money(calculation.actualRisk, calculation.accountCurrency)}</span><span>Reward · {money(calculation.roundedProfit, calculation.accountCurrency)}</span></div>
           </div>
         )}
       </section>
@@ -493,7 +562,7 @@ export default function RiskCalculator() {
       {featureLoadErrors.riskCalculations && <p className="rc-record-error" role="alert">Saved calculations could not be loaded: {featureLoadErrors.riskCalculations}</p>}
       {riskCalculations.length ? <div className="rc-saved-record-list">{riskCalculations.map((record) => <article className="rc-saved-record" key={record.id}>
         <div className="rc-saved-record-copy"><strong>{record.title}</strong><small>{new Date(record.createdAt).toLocaleString()}</small><small>{record.inputs.side} {record.inputs.symbol} · Entry {record.inputs.entry} · Stop {record.inputs.stop}</small></div>
-        <span>{formatLots(Number(record.results.recommendedLots), Number(record.inputs.lotStep) || 0.01)} lots · {money(Number(record.results.riskBudget))} risk</span>
+        <span>{formatLots(Number(record.results.recommendedLots), Number(record.inputs.lotStep) || 0.01)} lots · {money(Number(record.results.riskBudget), record.inputs.accountCurrency)} risk</span>
         <button type="button" className="rc-button" aria-label={`Delete ${record.title}`} onClick={() => void removeCalculation(record.id)}><Trash2 size={14} />Delete</button>
       </article>)}</div> : <p>No saved calculations yet.</p>}
     </section>

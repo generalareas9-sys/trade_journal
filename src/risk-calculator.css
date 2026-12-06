@@ -126,11 +126,13 @@
 }
 .rc-section-heading { justify-content: space-between; gap: 12px; margin-bottom: 17px; }
 .rc-section-heading h3 { margin: 0; color: var(--rc-text-strong); font-size: 16px; letter-spacing: -.15px; }
-.rc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+.rc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .rc-field { display: grid; align-content: start; gap: 6px; color: var(--rc-text-soft); font-size: 12px; font-weight: 650; }
 .rc-field input, .rc-field select {
   width: 100%;
+  height: 44px;
   min-height: 44px;
+  box-sizing: border-box;
   border: 1px solid var(--rc-input-border);
   border-radius: 10px;
   padding: 9px 10px;
@@ -148,8 +150,6 @@
   border-color: var(--rc-purple);
   box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12);
 }
-.rc-risk-control { display: flex; align-items: stretch; gap: 6px; }
-.rc-risk-control > input { flex: 1; width: 100%; }
 .rc-toggle { display: flex; flex: 0 0 auto; gap: 3px; padding: 3px; border: 1px solid var(--rc-card-border); border-radius: 10px; background: var(--rc-purple-soft); }
 .rc-toggle button {
   min-width: 44px;
@@ -192,12 +192,13 @@
   background: var(--rc-warning-bg);
 }
 .rc-risk-warning svg { flex: 0 0 auto; }
-.rc-outputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rc-outputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 10px; }
 .rc-output {
   display: grid;
   align-content: start;
   gap: 4px;
   min-height: 88px;
+  box-sizing: border-box;
   padding: 12px;
   border: 1px solid var(--rc-card-border);
   border-radius: 12px;
@@ -242,11 +243,10 @@
   .rc-page { padding: 18px 14px 30px; }
   .rc-header { align-items: flex-start; flex-direction: column; }
   .rc-card { padding: 16px 14px; }
-  .rc-fields { gap: 12px 9px; }
+  .rc-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rc-title { align-items: flex-start; }
 }
 @media (max-width: 380px) {
-  .rc-fields { grid-template-columns: minmax(0, 1fr); }
   .rc-copy-button, .rc-button { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -291,21 +291,25 @@
 .rc-enter { animation: rc-fadeUp 360ms ease both; }
 .rc-enter-2 { animation-delay: 60ms; }
 .rc-field { font-size: 13px; }
-.rc-field > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rc-field > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; box-sizing: border-box; line-height: 1.25; }
 .rc-field-hint { color: var(--rc-muted); font-size: 12px; font-weight: 500; }
 .rc-field input, .rc-field select { font-size: 14px; }
+.rc-custom-symbol-field { grid-column: 1 / -1; }
+.rc-field-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; }
+.rc-field-header > label { min-width: 0; overflow-wrap: anywhere; }
+.rc-risk-label { display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+.rc-risk-label .rc-field-hint { white-space: nowrap; }
+.rc-toggle button { width: 44px; height: 44px; box-sizing: border-box; padding: 0; }
 .rc-side-buy { border-color: rgba(22, 163, 74, 0.38) !important; background-color: rgba(34, 197, 94, 0.08) !important; }
 .rc-side-sell { border-color: rgba(220, 38, 38, 0.38) !important; background-color: rgba(239, 68, 68, 0.08) !important; }
 .dark-theme .rc-side-buy { color: #A7F3C4 !important; background-color: rgba(34, 197, 94, 0.13) !important; }
 .dark-theme .rc-side-sell { color: #FFB4B4 !important; background-color: rgba(239, 68, 68, 0.14) !important; }
 .rc-has-error .rc-field input,
-.rc-has-error .rc-field select,
-.rc-has-error .rc-risk-control > input {
+.rc-has-error .rc-field select {
   border-color: var(--rc-danger-border);
 }
 .rc-has-error .rc-field input:focus-visible,
-.rc-has-error .rc-field select:focus-visible,
-.rc-has-error .rc-risk-control > input:focus-visible {
+.rc-has-error .rc-field select:focus-visible {
   box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.16);
 }
 .rc-button { box-shadow: 0 2px 5px rgba(45, 38, 100, 0.05); }
