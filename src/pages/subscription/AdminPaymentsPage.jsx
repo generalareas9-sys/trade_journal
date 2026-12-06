@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, X, ExternalLink, RefreshCw, ArrowLeft, ShieldAlert, Eye, Image } from 'lucide-react'
+import { Check, X, ExternalLink, RefreshCw, ArrowLeft, ShieldAlert, Eye, Image, CreditCard, Megaphone } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { supabase } from '../../lib/supabase'
+import AdminNotificationManager from '../../components/AdminNotificationManager'
 import './subscription.css'
 
 export default function AdminPaymentsPage() {
@@ -13,6 +14,7 @@ export default function AdminPaymentsPage() {
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
   const [previewProof, setPreviewProof] = useState(null) // { url, title }
+  const [activeSection, setActiveSection] = useState('payments')
 
   const fetchRequests = async () => {
     try {
@@ -149,6 +151,16 @@ export default function AdminPaymentsPage() {
           </div>
         </div>
 
+        <nav className="admin-console-tabs" aria-label="Admin sections">
+          <button type="button" className={activeSection === 'payments' ? 'active' : ''} aria-current={activeSection === 'payments' ? 'page' : undefined} onClick={() => setActiveSection('payments')}>
+            <CreditCard size={16} /> Payment verification
+          </button>
+          <button type="button" className={activeSection === 'announcements' ? 'active' : ''} aria-current={activeSection === 'announcements' ? 'page' : undefined} onClick={() => setActiveSection('announcements')}>
+            <Megaphone size={16} /> Announcements
+          </button>
+        </nav>
+
+        {activeSection === 'announcements' ? <AdminNotificationManager /> : <>
         {error && (
           <div
             style={{
@@ -453,6 +465,7 @@ export default function AdminPaymentsPage() {
             </div>
           </div>
         )}
+        </>}
       </div>
     </div>
   )
