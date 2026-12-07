@@ -1,0 +1,30 @@
+{
+  "version": "5",
+  "redirects": {
+    "https://esm.sh/@supabase/supabase-js@2": "https://esm.sh/@supabase/supabase-js@2.120.0"
+  },
+  "remote": {
+    "https://esm.sh/@supabase/supabase-js@2.120.0": "484d542d0bfa5fdc7cd2051ba452646d88c9d420128faf83d6a19f78d53c5e24"
+  },
+  "workspace": {
+    "packageJson": {
+      "dependencies": [
+        "npm:@supabase/supabase-js@^2.117.2",
+        "npm:@vitejs/plugin-react@^4.3.4",
+        "npm:autoprefixer@^10.4.20",
+        "npm:date-fns@^4.1.0",
+        "npm:lucide-react@0.468",
+        "npm:papaparse@^5.7.0",
+        "npm:postcss@^8.4.49",
+        "npm:react-dom@^18.3.1",
+        "npm:react-router-dom@^7.18.4",
+        "npm:react@^18.3.1",
+        "npm:recharts@^2.15.0",
+        "npm:simple-icons@^16.35.0",
+        "npm:tailwindcss@^3.4.17",
+        "npm:vite@^6.0.5",
+        "npm:web-push@4"
+      ]
+    }
+  }
+}

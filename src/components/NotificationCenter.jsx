@@ -22,6 +22,23 @@ function categoryClass(category) {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
 
+function getSafeInAppDestination(value) {
+  if (typeof value !== 'string'
+    || value.length > 500
+    || !value.startsWith('/')
+    || value.startsWith('//')
+    || value.includes('\\')
+    || /[\u0000-\u001f\u007f]/.test(value)) {
+    return '/welcome'
+  }
+  try {
+    const target = new URL(value, window.location.origin)
+    return target.origin === window.location.origin ? `${target.pathname}${target.search}${target.hash}` : '/welcome'
+  } catch {
+    return '/welcome'
+  }
+}
+
 export default function NotificationCenter({ localNotifications, open, onOpenChange }) {
   const navigate = useNavigate()
   const wrapRef = useRef(null)
@@ -30,12 +47,15 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
 
   const {
     supported: pushSupported,
+    iosInstallRequired,
     permission: pushPermission,
     enabled: pushEnabled,
+    devices: pushDevices,
     busy: pushBusy,
     error: pushError,
     enable: enablePush,
     disable: disablePush,
+    removeDevice,
   } = useBrowserPush()
 
   const {
@@ -90,7 +110,7 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
 
     if (item.destination_path) {
       onOpenChange(false)
-      navigate(item.destination_path)
+      navigate(getSafeInAppDestination(item.destination_path))
     }
   }
 
@@ -111,6 +131,11 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
     } else {
       await enablePush()
     }
+  }
+
+  const handleDeviceRemove = async (device) => {
+    if (!window.confirm(`Remove notifications for ${device.label || 'this device'}?`)) return
+    await removeDevice(device)
   }
 
   return (
@@ -219,7 +244,9 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
                   <small>
                     {pushEnabled
                       ? 'This browser is enabled for push notifications.'
-                      : 'Get updates even when TradeJournal is not open.'}
+                      : pushPermission === 'granted'
+                        ? 'Permission is granted. Enable this device to receive push notifications.'
+                        : 'Get updates even when TradeJournal is not open.'}
                   </small>
                 </div>
               </div>
@@ -241,8 +268,16 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
                 </button>
               ) : (
                 <small className="notification-center-state">
-                  Browser push notifications are not supported here.
+                  {iosInstallRequired
+                    ? 'Install TradeJournal on your Home Screen to enable push notifications.'
+                    : 'Browser push notifications are not supported in this browser or require a secure HTTPS connection.'}
                 </small>
+              )}
+
+              {iosInstallRequired && (
+                <p className="notification-center-live-note" role="status">
+                  On iPhone or iPad, use Safari’s Share menu and choose “Add to Home Screen.” Web Push requires iOS/iPadOS 16.4 or newer and the installed Home Screen app.
+                </p>
               )}
 
               {pushError && (
@@ -255,6 +290,28 @@ export default function NotificationCenter({ localNotifications, open, onOpenCha
                 <p className="notification-center-live-note">
                   Notifications are blocked by your browser. Change the site permission in your browser settings to enable them.
                 </p>
+              )}
+
+              {pushDevices.length > 0 && (
+                <div className="notification-device-list" aria-label="Registered notification devices">
+                  <strong>Registered devices</strong>
+                  {pushDevices.map((device) => (
+                    <div className="notification-device-row" key={device.id}>
+                      <span>
+                        <b>{device.label || 'Browser device'}{device.is_current ? ' · This device' : ''}</b>
+                        <small>Added {formatAnnouncementDate(device.created_at)}</small>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeviceRemove(device)}
+                        disabled={pushBusy}
+                        aria-label={`Remove notifications for ${device.label || 'this device'}`}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </section>
 

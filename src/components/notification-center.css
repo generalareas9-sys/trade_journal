@@ -656,6 +656,62 @@
   margin: 0;
 }
 
+.notification-device-list {
+  display: grid;
+  flex-basis: 100%;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.notification-device-list > strong {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.notification-device-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notification-device-row > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.notification-device-row b {
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.notification-device-row small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.notification-device-row button {
+  min-height: 32px;
+  flex: 0 0 auto;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--loss);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.notification-device-row button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
 @media (max-width: 640px) {
   .notification-center-panel {
     position: fixed;

@@ -54,6 +54,19 @@ VITE_SUPABASE_ANON_KEY=your-supabase-anon-or-publishable-key
 
 Never put a `service_role` key in a `VITE_` variable, `.env.local`, or any frontend file. The service-role key is privileged and belongs only in the server-side Edge Function environment.
 
+## Browser and mobile push notifications
+
+The in-app announcement center works independently of browser push. Push notifications require a secure origin (HTTPS, or localhost for development), a supported browser, user permission, and a registered service worker. Push delivery is sent by the `admin-notifications` Edge Function; VAPID private keys and the Supabase service-role key must remain server-side.
+
+1. Generate a VAPID key pair with `npx.cmd web-push generate-vapid-keys`. Put only the public key in `VITE_VAPID_PUBLIC_KEY` in `.env.local`.
+2. Configure `VAPID_PUBLIC_KEY` (the same public key), `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` as Supabase Edge Function secrets. `VAPID_SUBJECT` must be a `mailto:` address or an HTTPS contact URL. Never use a `VITE_` prefix for the private key.
+3. Apply the migrations in `supabase/migrations/` to the intended Supabase project, then deploy the `push-subscriptions` and `admin-notifications` Edge Functions. `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are provided to deployed functions by Supabase. Preserve the existing `ADMIN_USER_ID` secret.
+4. Users enable push from the notification bell after signing in. The center lists registered devices and can revoke them. If permission is denied, users must change the site permission in browser settings; the app does not repeatedly prompt.
+
+Desktop Chrome/Edge and Android Chrome support Web Push when browser and OS permissions allow it. On iPhone/iPad, use Safari’s Share menu to add TradeJournal to the Home Screen; Web Push requires iOS/iPadOS 16.4 or newer and the installed web app. Unsupported browsers can still use in-app announcements. Closing the website is supported by service-worker push where the browser/OS permits background delivery; this cannot be guaranteed when the OS restricts background activity or notifications.
+
+Publishing an announcement scheduled for the present or past triggers one push attempt per eligible registered device. Future scheduled announcements remain in-app only when they become due; this project does not automatically send scheduled push notifications. Delivery attempts are recorded per announcement and device, and expired 404/410 subscriptions are removed.
+
 ## Install and run locally
 
 From the repository root in Windows PowerShell:
