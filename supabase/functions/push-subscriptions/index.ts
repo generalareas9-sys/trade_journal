@@ -14,6 +14,25 @@ function respond(status: number, body: Record<string, unknown>) {
   })
 }
 
+function isSupportedPushEndpoint(endpoint: URL) {
+  const host = endpoint.hostname.toLowerCase()
+  return endpoint.protocol === 'https:'
+    && !endpoint.username
+    && !endpoint.password
+    && (!endpoint.port || endpoint.port === '443')
+    && (
+      host === 'fcm.googleapis.com'
+      || host === 'updates.push.services.mozilla.com'
+      || host === 'push.services.mozilla.com'
+      || host === 'web.push.apple.com'
+      || host.endsWith('.notify.windows.com')
+    )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -49,8 +68,19 @@ Deno.serve(async (request: Request) => {
       return respond(401, { error: 'Session invalid or expired.' })
     }
 
-    const body = await request.json()
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    const bodyText = await request.text()
+    if (bodyText.length > 16_384) {
+      return respond(413, { error: 'Request is too large.' })
+    }
+
+    let body: unknown
+    try {
+      body = JSON.parse(bodyText)
+    } catch {
+      return respond(400, { error: 'Request body must be valid JSON.' })
+    }
+
+    if (!isRecord(body) || typeof body.action !== 'string') {
       return respond(400, { error: 'Invalid request body.' })
     }
 
@@ -58,18 +88,45 @@ Deno.serve(async (request: Request) => {
       auth: { persistSession: false },
     })
 
+    if (body.action === 'list') {
+      const currentEndpoint = typeof body.endpoint === 'string' ? body.endpoint : ''
+      const { data, error } = await admin
+        .from('push_subscriptions')
+        .select('id,endpoint,device_label,created_at,updated_at')
+        .eq('user_id', authData.user.id)
+        .order('created_at', { ascending: false })
+
+      if (error) {
+        console.error('Could not list registered push devices:', error)
+        return respond(500, { error: 'Could not load registered devices.' })
+      }
+
+      return respond(200, {
+        devices: (data || []).map((device) => ({
+          id: device.id,
+          label: device.device_label,
+          created_at: device.created_at,
+          updated_at: device.updated_at,
+          is_current: Boolean(currentEndpoint && device.endpoint === currentEndpoint),
+        })),
+      })
+    }
+
     if (body.action === 'subscribe') {
       const subscription = body.subscription
 
       if (
-        !subscription ||
+        !isRecord(subscription) ||
         typeof subscription.endpoint !== 'string' ||
-        typeof subscription.keys?.p256dh !== 'string' ||
-        typeof subscription.keys?.auth !== 'string'
+          !isRecord(subscription.keys)
       ) {
         return respond(400, { error: 'Invalid browser subscription.' })
       }
 
+      const keys = subscription.keys
+        if (typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string') {
+          return respond(400, { error: 'Invalid browser subscription.' })
+        }
       let endpoint: URL
       try {
         endpoint = new URL(subscription.endpoint)
@@ -78,26 +135,56 @@ Deno.serve(async (request: Request) => {
       }
 
       if (
-        endpoint.protocol !== 'https:' ||
+        !isSupportedPushEndpoint(endpoint) ||
         subscription.endpoint.length > 4096 ||
-        subscription.keys.p256dh.length > 512 ||
-        subscription.keys.auth.length > 512
+        keys.p256dh.length > 512 ||
+        keys.auth.length > 512 ||
+        !/^[A-Za-z0-9_-]+$/.test(keys.p256dh) ||
+        !/^[A-Za-z0-9_-]+$/.test(keys.auth)
       ) {
         return respond(400, { error: 'Subscription details are invalid.' })
       }
 
-      const { error } = await admin
+      const values = {
+        user_id: authData.user.id,
+        endpoint: subscription.endpoint,
+        p256dh: keys.p256dh,
+        auth: keys.auth,
+        device_label: typeof body.deviceLabel === 'string'
+          ? body.deviceLabel.replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 64) || 'Browser device'
+          : 'Browser device',
+        updated_at: new Date().toISOString(),
+      }
+      const { data: existing, error: lookupError } = await admin
         .from('push_subscriptions')
-        .upsert({
-          user_id: authData.user.id,
-          endpoint: subscription.endpoint,
-          p256dh: subscription.keys.p256dh,
-          auth: subscription.keys.auth,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'endpoint' })
+        .select('id,user_id')
+        .eq('endpoint', subscription.endpoint)
+        .maybeSingle()
 
-      if (error) {
-        console.error('Could not save push subscription:', error)
+      if (lookupError) {
+        console.error('Could not check push subscription ownership:', lookupError)
+        return respond(500, { error: 'Could not enable browser notifications.' })
+      }
+
+      if (existing && existing.user_id !== authData.user.id) {
+        return respond(409, { error: 'This browser subscription is registered to another account. Disable it there before using it here.' })
+      }
+
+      const saveResult = existing
+        ? await admin
+          .from('push_subscriptions')
+          .update(values)
+          .eq('id', existing.id)
+          .eq('user_id', authData.user.id)
+        : await admin
+          .from('push_subscriptions')
+          .insert(values)
+
+      if (saveResult.error) {
+        if (saveResult.error.code === '23505') {
+          return respond(409, { error: 'This browser subscription changed while it was being saved. Please try again.' })
+        }
+        console.error('Could not save push subscription:', saveResult.error)
         return respond(500, { error: 'Could not enable browser notifications.' })
       }
 
@@ -105,18 +192,25 @@ Deno.serve(async (request: Request) => {
     }
 
     if (body.action === 'unsubscribe') {
-      if (
-        typeof body.endpoint !== 'string' ||
-        body.endpoint.length > 4096
-      ) {
-        return respond(400, { error: 'A valid subscription endpoint is required.' })
+      const subscriptionId = typeof body.subscriptionId === 'string' ? body.subscriptionId : ''
+      const endpointValue = typeof body.endpoint === 'string' ? body.endpoint : ''
+      if (!subscriptionId && (!endpointValue || endpointValue.length > 4096)) {
+        return respond(400, { error: 'A registered device is required.' })
       }
 
-      const { error } = await admin
+      let removal = admin
         .from('push_subscriptions')
         .delete()
         .eq('user_id', authData.user.id)
-        .eq('endpoint', body.endpoint)
+      if (subscriptionId) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subscriptionId)) {
+          return respond(400, { error: 'The registered device ID is invalid.' })
+        }
+        removal = removal.eq('id', subscriptionId)
+      } else {
+        removal = removal.eq('endpoint', endpointValue)
+      }
+      const { error } = await removal
 
       if (error) {
         console.error('Could not remove push subscription:', error)

@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { deliverAnnouncementPush } from '../_shared/pushDelivery.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -43,6 +44,18 @@ function parseDate(value: unknown, label: string, optional = false): string | nu
   return new Date(value).toISOString()
 }
 
+function isSafeInAppDestination(value: string) {
+  if (!value) return true
+  if (value.length > 500 || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return false
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  try {
+    const target = new URL(value, 'https://tradejournal.invalid')
+    return target.origin === 'https://tradejournal.invalid'
+  } catch {
+    return false
+  }
+}
+
 function validateAnnouncement(value: Record<string, unknown>, previousPublishedAt: string | null): AnnouncementInput {
   const title = typeof value.title === 'string' ? value.title.trim() : ''
   const message = typeof value.message === 'string' ? value.message.trim() : ''
@@ -57,8 +70,8 @@ function validateAnnouncement(value: Record<string, unknown>, previousPublishedA
   if (title.length < 1 || title.length > 140) throw new Error('Title must be between 1 and 140 characters.')
   if (message.length < 1 || message.length > 5000) throw new Error('Message must be between 1 and 5000 characters.')
   if (!categories.includes(category)) throw new Error('Choose a valid notification category.')
-  if (destinationPath && (!destinationPath.startsWith('/') || destinationPath.startsWith('//') || destinationPath.includes('\\'))) {
-    throw new Error('Destination must be an in-app path beginning with a single slash.')
+  if (!isSafeInAppDestination(destinationPath)) {
+    throw new Error('Destination must be a safe in-app path beginning with a single slash and no longer than 500 characters.')
   }
   if (!audiences.includes(audience)) throw new Error('Choose a valid audience.')
   if (audience === 'plan' && (!targetPlan || !plans.includes(targetPlan))) {
@@ -149,11 +162,11 @@ Deno.serve(async (request: Request) => {
       const id = typeof body.id === 'string' ? body.id : null
       if (action === 'update' && !id) return jsonResponse(400, { error: 'An announcement ID is required.' })
 
-      let existing: { published_at: string | null } | null = null
+      let existing: { published_at: string | null; status: string } | null = null
       if (action === 'update') {
         const { data, error } = await admin
           .from('announcements')
-          .select('id,published_at')
+          .select('id,published_at,status')
           .eq('id', id!)
           .maybeSingle()
         if (error) {
@@ -184,7 +197,66 @@ Deno.serve(async (request: Request) => {
         console.error(`Could not ${action} in-app announcement:`, error)
         return jsonResponse(500, { error: `Could not ${action} announcement.` })
       }
-      return jsonResponse(200, { announcement: data })
+
+      const shouldSendPush = values.status === 'published'
+        && Date.parse(values.scheduled_at) <= Date.now()
+        && (!values.expires_at || Date.parse(values.expires_at) > Date.now())
+        && (action === 'create' || existing?.status === 'draft')
+      const pushDelivery = shouldSendPush
+        ? await deliverAnnouncementPush(admin, data)
+        : null
+
+      return jsonResponse(200, {
+        announcement: data,
+        ...(pushDelivery ? { pushDelivery } : {}),
+      })
+    }
+
+    if (action === 'restore' || action === 'resend') {
+      if (typeof body.id !== 'string') return jsonResponse(400, { error: 'An announcement ID is required.' })
+
+      const { data, error } = await admin
+        .from('announcements')
+        .select('*')
+        .eq('id', body.id)
+        .maybeSingle()
+      if (error) {
+        console.error(`Could not load announcement for ${action}:`, error)
+        return jsonResponse(500, { error: `Could not ${action} announcement.` })
+      }
+      if (!data) return jsonResponse(404, { error: 'Announcement not found.' })
+
+      if (action === 'restore') {
+        if (data.status !== 'archived') return jsonResponse(409, { error: 'Only archived announcements can be restored.' })
+        const { data: restored, error: restoreError } = await admin
+          .from('announcements')
+          .update({
+            status: 'published',
+            published_at: data.published_at || data.scheduled_at,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', body.id)
+          .select('*')
+          .single()
+        if (restoreError) {
+          console.error('Could not restore in-app announcement:', restoreError)
+          return jsonResponse(500, { error: 'Could not restore announcement.' })
+        }
+        return jsonResponse(200, { announcement: restored, pushDelivery: null })
+      }
+
+      if (data.status !== 'published') {
+        return jsonResponse(409, { error: 'Only published announcements can resend push notifications.' })
+      }
+      if (Date.parse(data.scheduled_at) > Date.now()) {
+        return jsonResponse(409, { error: 'Future scheduled announcements cannot be resent before they are due.' })
+      }
+      if (data.expires_at && Date.parse(data.expires_at) <= Date.now()) {
+        return jsonResponse(409, { error: 'Expired announcements cannot be resent.' })
+      }
+
+      const pushDelivery = await deliverAnnouncementPush(admin, data)
+      return jsonResponse(200, { announcement: data, pushDelivery })
     }
 
     if (action === 'archive' || action === 'delete') {

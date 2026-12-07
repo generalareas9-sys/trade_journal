@@ -113,12 +113,27 @@ export default function AdminNotificationManager() {
         scheduled_at: toIsoDateTime(form.scheduled_at),
         expires_at: toIsoDateTime(form.expires_at),
       }
-      await invokeAdminNotifications({
+      const result = await invokeAdminNotifications({
         action: editingId ? 'update' : 'create',
         ...(editingId ? { id: editingId } : {}),
         ...payload,
       })
-      setSuccess(editingId ? 'Announcement updated.' : form.status === 'published' ? 'Announcement published or scheduled.' : 'Draft saved.')
+      const delivery = result?.pushDelivery
+      if (delivery) {
+        const deliveryCount = `${delivery.sent || 0} device${delivery.sent === 1 ? '' : 's'} received push`
+        const duplicateCount = delivery.skipped
+          ? ` ${delivery.skipped} previously attempted device${delivery.skipped === 1 ? ' was' : 's were'} skipped.`
+          : ''
+        setSuccess(delivery.warning
+          ? `Announcement is published in-app. ${delivery.warning} Push result: ${deliveryCount}; ${delivery.failed || 0} failed, ${delivery.expired || 0} expired.${duplicateCount}`
+          : `Announcement is published in-app. ${deliveryCount}.${duplicateCount}`)
+      } else {
+        setSuccess(editingId
+          ? 'Announcement updated.'
+          : form.status === 'published'
+            ? 'Announcement published or scheduled.'
+            : 'Draft saved.')
+      }
       resetForm()
       await loadAnnouncements()
     } catch (saveError) {
@@ -150,22 +165,66 @@ export default function AdminNotificationManager() {
     setError('')
     setSuccess('')
     try {
-      const payload = announcementForm(announcement)
-      await invokeAdminNotifications({
-        action: 'update',
-        id: announcement.id,
-        ...payload,
-        status: 'published',
-        destination_path: payload.destination_path || null,
-        target_plan: payload.audience === 'plan' ? payload.target_plan : null,
-        scheduled_at: toIsoDateTime(payload.scheduled_at),
-        expires_at: toIsoDateTime(payload.expires_at),
-      })
-      setSuccess('Announcement restored.')
+      await invokeAdminNotifications({ action: 'restore', id: announcement.id })
+      setSuccess('Announcement restored to in-app visibility. No push was sent.')
       await loadAnnouncements()
     } catch (restoreError) {
       console.error('Could not restore announcement:', restoreError)
       setError(restoreError instanceof Error ? restoreError.message : 'Could not restore announcement.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const handleResendPush = async (announcement) => {
+    if (!window.confirm(`Explicitly resend this announcement’s push notification to eligible devices?`)) return
+    setBusyId(announcement.id)
+    setError('')
+    setSuccess('')
+    try {
+      const result = await invokeAdminNotifications({ action: 'resend', id: announcement.id })
+      const delivery = result?.pushDelivery
+      if (!delivery) {
+        setSuccess('No push resend result was returned.')
+      } else {
+        const sent = Number(delivery.sent || 0)
+        const failed = Number(delivery.failed || 0)
+        const skipped = Number(delivery.skipped || 0)
+        const expired = Number(delivery.expired || 0)
+        const attempted = Number(delivery.attempted || 0)
+
+        if (delivery.status === 'not_configured') {
+          setSuccess(`No push was sent. ${delivery.warning || 'VAPID push configuration is missing.'} The in-app announcement remains available.`)
+        } else if (delivery.status === 'no_devices') {
+          setSuccess('No push was sent because no eligible devices are registered. The in-app announcement remains available.')
+        } else if (delivery.status === 'failed' && attempted === 0) {
+          setSuccess(`No push was sent. ${delivery.warning || 'Push delivery could not be completed.'} The in-app announcement remains available.`)
+        } else if (sent > 0) {
+          let message = `${sent} device${sent === 1 ? '' : 's'} received the push.`
+          if (failed > 0) message += ` ${failed} delivery${failed === 1 ? '' : 's'} failed.`
+          if (expired > 0) message += ` ${expired} subscription${expired === 1 ? '' : 's'} expired.`
+          if (skipped > 0) message += skipped === 1
+            ? ' 1 previous or ineligible delivery was skipped.'
+            : ` ${skipped} previous or ineligible deliveries were skipped.`
+          setSuccess(message)
+        } else if (skipped > 0 && failed === 0) {
+          let message = 'No new push was sent because previous deliveries were already completed, uncertain, or not eligible for retry.'
+          if (expired > 0) message += ` ${expired} subscription${expired === 1 ? '' : 's'} expired.`
+          setSuccess(message)
+        } else {
+          let message = 'No device received the push.'
+          if (failed > 0) message += ` ${failed} delivery${failed === 1 ? '' : 's'} failed.`
+          if (expired > 0) message += ` ${expired} subscription${expired === 1 ? '' : 's'} expired.`
+          if (skipped > 0) message += skipped === 1
+            ? ' 1 previous or ineligible delivery was skipped.'
+            : ` ${skipped} previous or ineligible deliveries were skipped.`
+          setSuccess(message)
+        }
+      }
+      await loadAnnouncements()
+    } catch (resendError) {
+      console.error('Could not resend push notification:', resendError)
+      setError(resendError instanceof Error ? resendError.message : 'Could not resend push notification.')
     } finally {
       setBusyId('')
     }
@@ -323,6 +382,11 @@ export default function AdminNotificationManager() {
                   ) : (
                     <button type="button" className="button-secondary" onClick={() => void handleArchive(announcement)} disabled={busyId === announcement.id}>
                       <Archive size={14} /> Archive
+                    </button>
+                  )}
+                  {announcement.status === 'published' && (
+                    <button type="button" className="button-secondary" onClick={() => void handleResendPush(announcement)} disabled={busyId === announcement.id}>
+                      <BellRing size={14} /> Resend push
                     </button>
                   )}
                   <button type="button" className="admin-announcement-delete" aria-label={`Delete ${announcement.title}`} onClick={() => void handleDelete(announcement)} disabled={busyId === announcement.id}>
