@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ArrowRight, BarChart3, FlaskConical, Save, Sparkles, Trash2 } from 'lucide-react'
+import { FlaskConical, Save, Sparkles, Trash2 } from 'lucide-react'
 import { STRATEGIES } from '../data/mockData'
 import { useJournal } from '../hooks/useJournal'
 import { currency } from '../utils/trading'
 import { EmptyState } from '../components/UiElements'
+import BacktestChart from '../components/backtesting/BacktestChart'
 import { Link } from 'react-router-dom'
 
 export function Backtesting() {
@@ -73,6 +74,7 @@ export function Backtesting() {
       <label>Strategy<select value={strategy} onChange={(event) => setStrategy(event.target.value)}>{STRATEGIES.map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Symbol<select value={symbol} onChange={(event) => setSymbol(event.target.value)}>{['All symbols', 'EURUSD', 'XAUUSD', 'NQ', 'AAPL', 'BTCUSD'].map((value) => <option key={value}>{value}</option>)}</select></label>
     </div>
+    <BacktestChart />
     {recordError && <p role="alert">{recordError}</p>}
     {featureLoadErrors.backtestSnapshots && <p role="alert">Saved analyses could not be loaded: {featureLoadErrors.backtestSnapshots}</p>}
     <div className="backtest-metrics">
@@ -87,7 +89,10 @@ export function Backtesting() {
         <button type="button" className="button-secondary" aria-label={`Delete ${item.strategy} ${item.symbol} snapshot`} onClick={() => void removeSnapshot(item.id)}><Trash2 size={14} />Delete</button>
       </article>)}</div> : <p>No saved analyses yet.</p>}
     </section>
-    <section className="panel backtest-empty"><EmptyState icon={BarChart3} title="Historical replay, coming soon" description={`Your journal’s ${matching.length} matching trades are ready to analyze. Connect a market data source to replay setups candle by candle.`} action={<button className="view-link" onClick={() => window.alert('We’ll let you know when replay is ready.')}>Notify me when it’s ready <ArrowRight size={15} /></button>} /></section>
+    <section className="panel backtest-replay-note" aria-labelledby="backtest-replay-note-title">
+      <div><h3 id="backtest-replay-note-title">Replay uploaded historical candles</h3><p>Use the chart workspace above to upload a CSV and step through the revealed candles. This simulator does not fetch live market prices, and CSV candles remain separate from your journal trades.</p></div>
+      <a href="#backtest-panel-chart">Go to chart</a>
+    </section>
   </div>
 }
 
