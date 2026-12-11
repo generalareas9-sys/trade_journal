@@ -24,6 +24,10 @@ import {
   findTradeEntryIndex,
   validateHistoricalCandleRows,
 } from './backtest-engine'
+import {
+  clearBacktestingContext,
+  publishBacktestingContext,
+} from './backtesting-context'
 import './backtest-chart.css'
 
 const REPLAY_INTERVAL_MS = 1000
@@ -672,6 +676,7 @@ export default function BacktestChart() {
   const [loading, setLoading] = useState(false)
   const [replayStartTime, setReplayStartTime] = useState('')
   const [replayActive, setReplayActive] = useState(false)
+  const [replaySessionId, setReplaySessionId] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [replayCursor, setReplayCursor] = useState(-1)
   const [playbackSpeed, setPlaybackSpeed] = useState(1)
@@ -780,6 +785,47 @@ export default function BacktestChart() {
     customSession,
     visibleTradeOutcomes,
   ])
+  useEffect(() => {
+    if (!replayActive) {
+      clearBacktestingContext()
+      return undefined
+    }
+    publishBacktestingContext({
+      replayActive: true,
+      visibleCandleCount: visibleCandles.length,
+      latestCandleTime: latestVisibleCandle?.time ?? null,
+      simulatedTradeCount: visibleTradeOutcomes.length,
+      openTrades: tradeStatistics.open,
+      closedTrades: tradeStatistics.closed,
+      wins: tradeStatistics.wins,
+      losses: tradeStatistics.losses,
+      winRate: tradeStatistics.winRate,
+      realizedPnl: tradeStatistics.realizedPnl,
+      profitFactor: tradeStatistics.profitFactor,
+      account: {
+        startingBalance: accountSnapshot.startingBalance,
+        currentBalance: accountSnapshot.currentBalance,
+        currentEquity: accountSnapshot.currentEquity,
+        realizedPnl: accountSnapshot.realizedPnl,
+        floatingPnl: accountSnapshot.floatingPnl,
+        openRisk: accountSnapshot.totalOpenRisk,
+        drawdown: accountSnapshot.currentDrawdown,
+        maxDrawdown: accountSnapshot.maxDrawdown,
+      },
+      performanceSummary: performanceAnalytics.summary,
+    })
+    return undefined
+  }, [
+    replayActive,
+    replaySessionId,
+    visibleCandles.length,
+    latestVisibleCandle?.time,
+    visibleTradeOutcomes.length,
+    tradeStatistics,
+    accountSnapshot,
+    performanceAnalytics.summary,
+  ])
+  useEffect(() => () => clearBacktestingContext(), [])
   const riskBudget = calculateRiskBudget({
     balance: accountSnapshot.currentBalance,
     riskPercent: accountSettings.riskPercent,
@@ -1506,6 +1552,8 @@ export default function BacktestChart() {
 
   function startReplay() {
     if (!displayed.candles.length) return
+    clearBacktestingContext()
+    setReplaySessionId((session) => session + 1)
     clearPlaybackTimer()
     cancelTradeEdit()
     setIsPlaying(false)
@@ -1589,6 +1637,7 @@ export default function BacktestChart() {
     try {
       const parsedCandles = await readCandles(file)
       const nextDisplayed = prepareTimeframe(parsedCandles, timeframe)
+      clearBacktestingContext()
       clearTradeLines()
       setSimulatedTrades([])
       cancelTradeEdit()
@@ -1601,6 +1650,7 @@ export default function BacktestChart() {
       setCandles(parsedCandles)
       setFilename(file.name)
       setReplayStartTime(nextDisplayed.candles.length ? formatLocalDateTime(nextDisplayed.candles[0].time) : '')
+      if (wasReplayActive) setReplaySessionId((session) => session + 1)
       setReplayActive(wasReplayActive)
       updateReplayCursor(wasReplayActive ? 0 : -1)
     } catch (parseError) {

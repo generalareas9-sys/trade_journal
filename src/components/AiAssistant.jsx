@@ -1,22 +1,73 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpRight, Bot, RotateCcw, Send, Sparkles } from 'lucide-react'
 import { format } from 'date-fns'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useJournal } from '../hooks/useJournal'
 import { calculateStats, filterTrades } from '../utils/trading'
+import {
+  getLatestBacktestingContext,
+  subscribeToBacktestingContext,
+} from './backtesting/backtesting-context'
 import './ai-assistant.css'
 
 /* Pages the assistant is allowed to send the user to (buttons in replies). */
 const ROUTES = ['/home', '/', '/journal', '/trades', '/reports', '/weekly-review', '/progress-tracker', '/notebook', '/playbooks', '/backtesting', '/risk-calculator', '/settings', '/import', '/help', '/changelog']
 
-const SUGGESTIONS = [
+const DEFAULT_SUGGESTIONS = [
   'Summarize my performance',
   'What should I focus on today?',
   'Where am I losing money?',
   'How do I import my trades?',
 ]
+
+const PAGE_INTELLIGENCE = {
+  '/': {
+    name: 'Dashboard',
+    suggestions: ['Summarize my overall performance', 'What is driving my drawdown?', 'How has my win rate changed?'],
+  },
+  '/home': {
+    name: 'Home',
+    suggestions: ['What should I focus on today?', 'Summarize my current trading edge', 'Which page should I review next?'],
+  },
+  '/journal': {
+    name: 'Daily Journal',
+    suggestions: ['Review today’s journal', 'What discipline patterns do you notice?', 'What lesson should I apply next?'],
+  },
+  '/trades': {
+    name: 'Trade Log',
+    suggestions: ['Analyze my recent trades', 'What is my best-performing symbol?', 'Where are my execution mistakes?'],
+  },
+  '/reports': {
+    name: 'Reports',
+    suggestions: ['Summarize this report period', 'Compare my best and worst sessions', 'Explain my profit factor'],
+  },
+  '/weekly-review': {
+    name: 'Weekly Review',
+    suggestions: ['Summarize this week', 'What consistency issues should I improve?', 'Create next-week priorities'],
+  },
+  '/progress-tracker': {
+    name: 'Progress Tracker',
+    suggestions: ['How consistent are my habits?', 'Am I on track toward my goals?', 'What milestone should I improve next?'],
+  },
+  '/notebook': {
+    name: 'Notebook',
+    suggestions: ['Summarize my recent notes', 'What trading ideas recur?', 'Connect my notes to repeated mistakes'],
+  },
+  '/playbooks': {
+    name: 'Playbooks',
+    suggestions: ['Compare my setups to my playbooks', 'Which playbook rule is most often missed?', 'Evaluate confluence in recent trades'],
+  },
+  '/backtesting': {
+    name: 'Backtesting',
+    suggestions: ['Summarize my backtest performance', 'Analyze drawdown and execution', 'Compare strategies in my saved snapshots'],
+  },
+  '/risk-calculator': {
+    name: 'Risk Calculator',
+    suggestions: ['Explain my recent position sizing', 'Compare my risk settings to actual trades', 'Review my configured risk limits'],
+  },
+}
 
 const num = (value, digits = 2) => (value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(Number(value).toFixed(digits)))
 
@@ -167,10 +218,25 @@ async function readError(err) {
   return text || 'Something went wrong. Please try again.'
 }
 
-export default function AiAssistant() {
+export default function AiAssistant({ variant = 'card' }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, profile } = useAuth()
-  const { trades = [], journal = {}, accounts = [], settings = {}, aiHistory = [], aiHistoryInitialized = false, featureLoadErrors = {}, saveAiHistory } = useJournal()
+  const {
+    trades = [],
+    journal = {},
+    accounts = [],
+    settings = {},
+    aiHistory = [],
+    aiHistoryInitialized = false,
+    featureLoadErrors = {},
+    saveAiHistory,
+    notes = [],
+    playbooks = [],
+    backtestSnapshots = [],
+    riskCalculations = [],
+    playbookChecklists = {},
+  } = useJournal()
   const storageKey = `tj-ai-chat:${user?.id ?? 'guest'}`
   const [messages, setMessages] = useState([])
   const [loadedStorageKey, setLoadedStorageKey] = useState(null)
@@ -181,45 +247,118 @@ export default function AiAssistant() {
   const listRef = useRef(null)
   const storageKeyRef = useRef(storageKey)
   const requestIdRef = useRef(0)
+  const backtestingContext = useSyncExternalStore(
+    subscribeToBacktestingContext,
+    getLatestBacktestingContext,
+    () => null,
+  )
   storageKeyRef.current = storageKey
 
   const firstName = String(profile?.display_name || profile?.displayName || profile?.name || user?.user_metadata?.full_name || '').trim().split(/\s+/)[0]
 
-  /* Compact, privacy-friendly summary of the user's workspace (no notes/screenshots). */
+  /* Bounded, evidence-oriented workspace context. No screenshots or unlimited histories are sent. */
   const context = useMemo(() => {
     const today = format(new Date(), 'yyyy-MM-dd')
     const todayJournal = journal[today]
     const journalWrittenToday = Boolean(todayJournal && Object.entries(todayJournal).some(([key, value]) => key !== 'date' && (Array.isArray(value) ? value.length > 0 : Boolean(value))))
-    
-const recent = [...trades]
-  .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-  .slice(0, 20)
-  .map((t) => ({
-    date: t.date,
-    symbol: t.symbol,
-    side: t.side,
-    pnl: num(t.pnl),
-    result: t.result,
-    rMultiple: num(t.rMultiple),
-    session: t.session || null,
-    tags: Array.isArray(t.tags) ? t.tags : t.tags || null,
-  }))
+    const recent = [...trades]
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 20)
+      .map((trade) => ({
+        date: trade.date,
+        symbol: trade.symbol,
+        side: trade.side,
+        pnl: num(trade.pnl),
+        result: trade.result,
+        rMultiple: num(trade.rMultiple),
+        session: trade.session || null,
+        strategy: trade.strategy || trade.tags || null,
+        tags: Array.isArray(trade.tags) ? trade.tags : trade.tags || null,
+        preAnalysis: trade.preAnalysis || trade.pre_analysis || null,
+        psychBefore: trade.psychBefore || trade.psych_before || null,
+        psychAfter: trade.psychAfter || trade.psych_after || null,
+        followedRules: trade.followedRules || trade.followed_rules || null,
+      }))
+    const journalEntries = Object.entries(journal)
+      .sort(([first], [second]) => second.localeCompare(first))
+      .slice(0, 14)
+      .map(([date, entry]) => ({ date, ...entry }))
+    const page = PAGE_INTELLIGENCE[location.pathname] || { name: 'TradeJournal Workspace', suggestions: DEFAULT_SUGGESTIONS }
+    const weeklyTrades = [...trades]
+      .filter((trade) => trade.date >= format(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), 'yyyy-MM-dd'))
+      .slice(0, 50)
+    const progressChecks = Object.entries(journal)
+      .sort(([first], [second]) => second.localeCompare(first))
+      .slice(0, 30)
+      .map(([date, entry]) => ({ date, progressChecks: entry?.progressChecks || null }))
 
     return {
+      pageContext: {
+        route: location.pathname,
+        section: page.name,
+        period: 'Client-filtered workspace data; each answer must state the period used.',
+        readOnlyMode: true,
+      },
       today,
       userName: firstName || null,
-      usingDemoData: trades.length > 0 && trades.every((t) => t.isDemo),
+      usingDemoData: trades.length > 0 && trades.every((trade) => trade.isDemo),
       accountsCount: accounts.length,
       monthlyGoalConfigured: Boolean(settings.monthlyGoalConfigured),
       journalWrittenToday,
       allTime: summarize(trades),
       last30Days: summarize(filterTrades(trades, '30D')),
+      last7Days: summarize(weeklyTrades),
       bySymbol: groupBy(trades, 'symbol'),
       bySession: groupBy(trades, 'session'),
       byTag: groupBy(trades, 'tags'),
       recentTrades: recent,
+      journalEntries,
+      progressTracker: {
+        rules: Array.isArray(settings.progressTrackerRules) ? settings.progressTrackerRules.slice(0, 20) : [],
+        progressChecks,
+      },
+      notebook: notes.slice(0, 20).map((note) => ({
+        title: String(note.title || '').slice(0, 120),
+        body: String(note.body || '').slice(0, 1200),
+        folder: note.folder || null,
+        updatedAt: note.updatedAt || note.updated_at || null,
+      })),
+      playbooks: playbooks.slice(0, 20).map((book) => ({
+        name: String(book.name || '').slice(0, 120),
+        description: String(book.description || '').slice(0, 600),
+        entryRules: Array.isArray(book.entry) ? book.entry.slice(0, 20) : [],
+        exitRules: Array.isArray(book.exit) ? book.exit.slice(0, 20) : [],
+        checklist: playbookChecklists?.[book.id] || book.checklist || null,
+      })),
+      backtestSnapshots: backtestSnapshots.slice(0, 20).map((snapshot) => ({
+        strategy: snapshot.strategy,
+        symbol: snapshot.symbol,
+        createdAt: snapshot.createdAt || snapshot.created_at || null,
+        snapshot: snapshot.snapshot,
+      })),
+      backtestingLocalReplay: backtestingContext,
+      riskCalculations: riskCalculations.slice(0, 20).map((calculation) => ({
+        title: calculation.title,
+        createdAt: calculation.createdAt || calculation.created_at || null,
+        inputs: calculation.inputs,
+        results: calculation.results,
+      })),
     }
-  }, [trades, journal, accounts.length, settings.monthlyGoalConfigured, firstName])
+  }, [
+    trades,
+    journal,
+    accounts.length,
+    settings.monthlyGoalConfigured,
+    settings.progressTrackerRules,
+    firstName,
+    location.pathname,
+    notes,
+    playbooks,
+    backtestSnapshots,
+    riskCalculations,
+    playbookChecklists,
+    backtestingContext,
+  ])
 
   useEffect(() => {
     let restored = []
@@ -311,13 +450,18 @@ const recent = [...trades]
     }
   }
 
+  const pageIntelligence = PAGE_INTELLIGENCE[location.pathname] || { name: 'TradeJournal Workspace', suggestions: DEFAULT_SUGGESTIONS }
+  const suggestions = visibleMessages.length === 0
+    ? pageIntelligence.suggestions
+    : []
+
   return (
     <section id="ai-assistant" className="ai-assistant" aria-labelledby="ai-assistant-title">
       <header className="ai-head">
         <span className="ai-badge"><Bot size={18} /></span>
         <div className="ai-head-copy">
           <h3 id="ai-assistant-title">TradeJournal AI <span className="ai-live"><i />Online</span></h3>
-          <p>Ask about your results, your habits, or how to use any page.</p>
+          <p><span className="ai-page-context">{pageIntelligence.name}</span> · Ask about this page or connect insights across your workspace.</p>
         </div>
           <button type="button" className="ai-reset" onClick={() => { requestIdRef.current += 1; setLoading(false); setMessages([]); setInput(''); void saveAiHistory([]) }} aria-label="Start a new chat" title="New chat"><RotateCcw size={15} /></button>
       </header>
@@ -337,7 +481,7 @@ const recent = [...trades]
 
       {visibleMessages.length === 0 && (
         <div className="ai-chips">
-          {SUGGESTIONS.map((s) => <button type="button" key={s} onClick={() => send(s)} disabled={loading}><Sparkles size={13} />{s}</button>)}
+          {suggestions.map((suggestion) => <button type="button" key={suggestion} onClick={() => send(suggestion)} disabled={loading}><Sparkles size={13} />{suggestion}</button>)}
         </div>
       )}
 

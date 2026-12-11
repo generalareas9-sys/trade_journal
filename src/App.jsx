@@ -12,6 +12,7 @@ import useShortcuts from './hooks/useShortcuts'
 import { cleanExpiredDrafts } from './hooks/useDraft'
 import WelcomeTour from './components/WelcomeTour'
 import OnboardingGate from './components/OnboardingGate'
+import AiAssistant from './components/AiAssistant'
 import './onboarding-flow.css'
 
 const LIVE_ORIGIN = 'https://trade-journal-livid-five.vercel.app'
@@ -182,6 +183,8 @@ function PageSkeleton() {
 function ProtectedLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
+  const [aiOpen, setAiOpen] = useState(false)
+  const aiLauncherRef = useRef(null)
   const navigate = useNavigate()
   const location = useLocation()
   const { dark, settings = {}, setSettings, setAddTradeOpen, setEditingTrade, toast, demoTradeCount, removeDemoTrades } = useJournal()
@@ -210,6 +213,17 @@ function ProtectedLayout() {
     navigate(location.pathname, { replace: true, state: null })
   }, [location.pathname, location.state, navigate])
 
+  useEffect(() => {
+    if (!aiOpen) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return
+      setAiOpen(false)
+      aiLauncherRef.current?.focus()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [aiOpen])
+
   return (
     <div className={`app-shell ${dark ? 'dark-theme' : ''}`}>
       <Sidebar collapsed={collapsed} onCollapse={() => setCollapsed((value) => !value)} />
@@ -229,6 +243,26 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </main>
+      {location.pathname !== '/home' && (
+        <>
+          <button
+            type="button"
+            className="ai-global-launcher"
+            aria-label="Open TradeJournal AI"
+            aria-expanded={aiOpen}
+            ref={aiLauncherRef}
+            onClick={() => setAiOpen((open) => !open)}
+          >
+            <span>Ask AI</span>
+          </button>
+          {aiOpen && (
+            <aside className="ai-global-drawer" role="dialog" aria-modal="false" aria-label="TradeJournal AI">
+              <button type="button" className="ai-global-close" aria-label="Close TradeJournal AI" onClick={() => { setAiOpen(false); aiLauncherRef.current?.focus() }}>×</button>
+              <AiAssistant variant="drawer" />
+            </aside>
+          )}
+        </>
+      )}
       <AddTradeModal />
       <LegacyMigrationDialog />
       {toast && <div className="toast-message" role="status" aria-live="polite">{toast}</div>}
