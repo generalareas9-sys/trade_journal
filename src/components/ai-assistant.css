@@ -112,3 +112,98 @@
   .ai-log { max-height: 380px; }
 }
 @media (prefers-reduced-motion: reduce) { .ai-assistant, .ai-assistant * { animation: none !important; transition: none !important; } }
+
+.ai-page-context {
+  display: inline-flex;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ai-global-launcher {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 70;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0d9488, #2563eb);
+  color: #fff;
+  box-shadow: 0 12px 32px rgba(37, 99, 235, .35);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ai-global-launcher:focus-visible,
+.ai-global-close:focus-visible {
+  outline: 3px solid rgba(45, 212, 191, .75);
+  outline-offset: 3px;
+}
+
+.ai-global-drawer {
+  position: fixed;
+  right: 18px;
+  bottom: 76px;
+  z-index: 69;
+  width: min(520px, calc(100vw - 36px));
+  max-height: calc(100vh - 110px);
+  overflow: hidden;
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+}
+
+.ai-global-drawer .ai-assistant {
+  max-height: calc(100vh - 110px);
+  border-radius: 18px;
+}
+
+.ai-global-drawer .ai-log {
+  min-height: 180px;
+  max-height: 420px;
+}
+
+.ai-global-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, .18);
+  color: #fff;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+@media (max-width: 700px) {
+  .ai-global-launcher {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .ai-global-drawer {
+    right: 8px;
+    bottom: 66px;
+    width: calc(100vw - 16px);
+    max-height: calc(100vh - 82px);
+  }
+
+  .ai-global-drawer .ai-assistant {
+    max-height: calc(100vh - 82px);
+  }
+
+  .ai-global-drawer .ai-log {
+    max-height: calc(100vh - 330px);
+  }
+}
