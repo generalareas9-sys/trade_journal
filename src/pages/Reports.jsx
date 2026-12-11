@@ -10,10 +10,12 @@ import { Link } from 'react-router-dom'
 import { EmptyState } from '../components/UiElements'
 import { FileBarChart } from 'lucide-react'
 import PrintableReport from '../components/PrintableReport'
+import { calculateWeekdayPerformance } from '../utils/tradingWeekdays'
 import '../reports-additions.css'
 
 const tabs = [
   'Overview',
+  'Weekday performance',
   'Day of week',
   'Time of day',
   'Symbol',
@@ -102,6 +104,34 @@ function PsychologyReport({ trades }) {
     </div>
     <section className="panel psychology-group"><div className="panel-heading"><div><h3>Wins vs losses</h3><p>Compare execution patterns between profitable and losing trades.</p></div></div><div className="table-scroll"><table className="trades-table report-table"><thead><tr><th>Measure</th><th>Wins</th><th>Losses</th></tr></thead><tbody>{comparisonRows.map(([label, winValue, lossValue]) => <tr key={label}><td>{label}</td><td>{winValue}</td><td>{lossValue}</td></tr>)}</tbody></table></div></section>
   </div>
+}
+
+function WeekdayPerformanceReport({ trades }) {
+  const rows = useMemo(() => calculateWeekdayPerformance(trades), [trades])
+  return <section className="panel report-table-panel">
+    <div className="panel-heading">
+      <div>
+        <h2>Weekday performance</h2>
+        <p>Monday–Friday results from journal trades in the current Reports date range.</p>
+      </div>
+    </div>
+    <div className="table-scroll">
+      <table className="trades-table report-table">
+        <thead><tr><th>Weekday</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Avg P&amp;L per trade</th><th className="align-right">Net P&amp;L</th></tr></thead>
+        <tbody>{rows.map((row) => {
+          const hasTrades = row.trades > 0
+          return <tr key={row.weekday}>
+            <td><strong>{row.weekday}</strong></td>
+            <td>{row.trades}</td>
+            <td>{hasTrades ? percent(row.winRate) : '—'}</td>
+            <td>{hasTrades && Number.isFinite(row.profitFactor) ? row.profitFactor.toFixed(2) : '—'}</td>
+            <td>{hasTrades ? currency(row.averagePnl) : '—'}</td>
+            <td className={`align-right pnl-cell ${hasTrades && row.netPnl > 0 ? 'profit' : hasTrades && row.netPnl < 0 ? 'loss' : ''}`}>{hasTrades ? currency(row.netPnl) : '—'}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+  </section>
 }
 
 export default function Reports() {
@@ -234,7 +264,7 @@ export default function Reports() {
     {trades.length === 0 && <section className="panel page-empty-panel"><EmptyState icon={FileBarChart} title="Reports need a little history" description="Log or import trades to see your performance, patterns, and discipline insights." action={<div className="first-run-empty-actions"><button type="button" className="button-primary" onClick={() => { setEditingTrade(null); setAddTradeOpen(true) }}>Add a trade</button><Link className="button-secondary" to="/import">Import CSV</Link></div>} /></section>}
     <div className="report-tabs">{tabs.map((item) => <button key={item} className={tab === item ? 'selected' : ''} onClick={() => setTab(item)}>{item}</button>)}</div>
     <section className="report-summary-grid">{reportStats.map(([label, value, detail], index) => <div className="panel report-stat" key={label}><span>{label}</span><strong className={index === 2 ? 'profit' : index === 3 || index === 6 ? 'loss' : ''}>{stats.trades ? value : 'No data yet'}</strong><small>{stats.trades ? detail : 'Add or import trades to calculate this metric.'}</small></div>)}</section>
-    {tab === 'Psychology' ? <PsychologyReport trades={trades} /> : tab === 'Mistakes' ? <section className="panel rp-mistakes">
+    {tab === 'Weekday performance' ? <WeekdayPerformanceReport trades={trades} /> : tab === 'Psychology' ? <PsychologyReport trades={trades} /> : tab === 'Mistakes' ? <section className="panel rp-mistakes">
       <div className="panel-heading"><div><h2>Mistake frequency and net P&amp;L</h2><p>Frequency is counted per tagged trade; net P&amp;L is summed across those trades.</p></div></div>
       {mistakeRows.length ? <>
         <div className="rp-frequency-chart" style={{ height: `${Math.min(420, Math.max(190, mistakeRows.length * 42))}px` }}><ResponsiveContainer width="100%" height="100%"><BarChart data={[...mistakeRows].sort((a, b) => b.frequency - a.frequency)} layout="vertical" margin={{ top: 4, right: 12, left: 12, bottom: 4 }}><CartesianGrid stroke="var(--line)" strokeDasharray="3 5" horizontal={false} /><XAxis type="number" allowDecimals={false} tick={chartAxis} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="name" width={125} tick={chartAxis} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)' }} formatter={(value) => [`${value} ${value === 1 ? 'trade' : 'trades'}`, 'Frequency']} /><Bar dataKey="frequency" fill="var(--purple)" radius={[0, 5, 5, 0]} maxBarSize={26} /></BarChart></ResponsiveContainer></div>
