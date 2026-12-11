@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { BookOpen, Brain, Camera, Check, ClipboardCheck, Target, TrendingUp, X } from 'lucide-react'
 import { STRATEGIES } from '../data/mockData'
 import { calculateTradePnl } from '../utils/trading'
+import { getTradeWeekday } from '../utils/tradingWeekdays'
 import { useJournal } from '../hooks/useJournal'
 import { useDraft } from '../hooks/useDraft'
 import { useAuth } from '../context/AuthContext'
@@ -515,7 +516,7 @@ export default function AddTradeModal() {
           <div className="form-grid">
             <label>Symbol<select name="symbol" value={form.symbol} aria-invalid={Boolean(validation.symbol)} onChange={(event) => setField('symbol', event.target.value)}><option value="">Select a symbol</option>{symbolOptions.map((item) => <option key={item}>{item}</option>)}</select>{validation.symbol && <small className="field-error">{validation.symbol}</small>}</label>
             <label>Side<select name="side" className={`trade-side-select trade-side-${form.side.toLowerCase()}`} value={form.side} onChange={(event) => setField('side', event.target.value)}><option>Long</option><option>Short</option></select></label>
-            <label>Date<input name="date" type="date" value={form.date} aria-invalid={Boolean(validation.date)} onChange={(event) => setField('date', event.target.value)} />{validation.date && <small className="field-error">{validation.date}</small>}</label>
+            <label>Date<input name="date" type="date" value={form.date} aria-invalid={Boolean(validation.date)} onChange={(event) => setField('date', event.target.value)} /><small className="trade-date-weekday" aria-live="polite">Weekday: {getTradeWeekday(form.date) || '—'}</small>{validation.date && <small className="field-error">{validation.date}</small>}</label>
             <label>Entry time<input name="time" type="time" value={form.time} onChange={(event) => setField('time', event.target.value)} /></label>
             <label>Entry price<input name="entry" type="number" step="any" placeholder="0.00" value={form.entry} aria-invalid={Boolean(validation.entry)} onChange={(event) => changePriceInput('entry', event.target.value)} />{validation.entry && <small className="field-error">{validation.entry}</small>}</label>
             <label>Exit price<input name="exit" type="number" step="any" placeholder="0.00" value={form.exit} aria-invalid={Boolean(validation.exit)} onChange={(event) => changePriceInput('exit', event.target.value)} />{validation.exit && <small className="field-error">{validation.exit}</small>}</label>
