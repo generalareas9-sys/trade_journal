@@ -2,6 +2,21 @@ import { format, isValid, parseISO } from 'date-fns'
 import { calculateStats } from './trading.js'
 
 export const tradingWeekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+export const tradeWeekdaySelections = [...tradingWeekdays, 'Saturday', 'Sunday']
+export const tradingMonths = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
 
 export function getTradeWeekday(date) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
@@ -9,6 +24,23 @@ export function getTradeWeekday(date) {
   return isValid(parsedDate) && format(parsedDate, 'yyyy-MM-dd') === date
     ? format(parsedDate, 'EEEE')
     : null
+}
+
+export function getTradeMonth(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+  const parsedDate = parseISO(date)
+  return isValid(parsedDate) && format(parsedDate, 'yyyy-MM-dd') === date
+    ? format(parsedDate, 'MMMM')
+    : null
+}
+
+export function filterTradesByWeekdayAndMonth(trades, weekday = '', month = '') {
+  const validTrades = Array.isArray(trades) ? trades : []
+  return validTrades.filter((trade) => {
+    const matchesWeekday = !weekday || getTradeWeekday(trade?.date) === weekday
+    const matchesMonth = !month || getTradeMonth(trade?.date) === month
+    return matchesWeekday && matchesMonth
+  })
 }
 
 export function calculateWeekdayPerformance(trades) {
