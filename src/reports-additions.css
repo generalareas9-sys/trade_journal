@@ -16,6 +16,48 @@
   color: var(--text);
   background: var(--card);
 }
+.rp-scope-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 2px solid #a78bfa;
+  border-radius: 12px;
+  background: var(--card);
+}
+.rp-scope-filters label {
+  display: grid;
+  grid-template-columns: 18px 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.rp-scope-filters label:first-child {
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.rp-scope-filters label svg { color: #7c8cf8; }
+.rp-scope-filters .scope-filter-label {
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rp-scope-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  color: var(--text);
+  background: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
 .rp-mistakes { margin: 14px 0; }
 .rp-frequency-chart { width: 100%; height: max(190px, calc(var(--rp-mistake-count, 1) * 42px)); max-height: 420px; margin: 14px 0; }
 .rp-mistakes .table-scroll { margin-top: 10px; }
@@ -23,9 +65,23 @@
   .rp-print-controls { align-items: stretch; justify-content: stretch; }
   .rp-print-controls label { flex: 1 1 42%; }
   .rp-print-controls select, .rp-print-controls input { width: 100%; min-width: 0; }
+  .rp-scope-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px;
+  }
+  .rp-scope-filters label {
+    grid-template-columns: 16px 40px minmax(0, 1fr);
+    gap: 5px;
+    min-width: 0;
+  }
+  .rp-scope-filters label:first-child {
+    padding-right: 8px;
+  }
+  .rp-scope-filters select { min-height: 42px; padding: 0 4px; }
   .rp-print-controls .pr-export-button { flex: 1 1 100%; }
   .rp-mistakes { padding: 13px 10px; }
 }
 @media print {
-  .rp-print-controls { display: none !important; }
+  .rp-print-controls, .rp-scope-filters { display: none !important; }
 }
