@@ -1,22 +1,44 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
-import { BookOpen, Brain, Camera, Check, ClipboardCheck, Target, TrendingUp, X } from 'lucide-react'
+import { BookOpen, Brain, CalendarDays, CalendarRange, Camera, Check, ClipboardCheck, Crosshair, Target, TrendingUp, X } from 'lucide-react'
 import { STRATEGIES } from '../data/mockData'
 import { calculateTradePnl } from '../utils/trading'
-import { getTradeWeekday } from '../utils/tradingWeekdays'
+import { tradeWeekdaySelections, tradingMonths } from '../utils/tradingWeekdays'
 import { useJournal } from '../hooks/useJournal'
 import { useDraft } from '../hooks/useDraft'
 import { useAuth } from '../context/AuthContext'
 import { useLocation } from 'react-router-dom'
 import { deleteScreenshot, uploadScreenshot } from '../data/storage'
 import TradeDetailsFields from './TradeDetailsFields'
+import './trade-confluences.css'
 
 const symbolOptions = ['NQ', 'EURUSD', 'XAUUSD', 'AAPL', 'BTCUSD']
+const confluenceCategories = [
+  {
+    name: 'Market Structure',
+    options: ['4H Trend', 'BOS (Break of Structure)', 'MSS (Market Structure Shift)', 'Liquidity Sweep'],
+  },
+  {
+    name: 'Point of Interest (POI)',
+    options: ['Fair Value Gap (FVG)', 'Order Block (OB)', 'Supply and Demand', 'Fibonacci', 'Premium / Discount'],
+  },
+  {
+    name: 'Entry Confirmation',
+    options: ['RSI', 'Candle Confirmation', 'Rejection', 'Volume Confirmation'],
+  },
+  {
+    name: 'Trading Session',
+    options: ['London', 'New York', 'London–New York Overlap'],
+  },
+]
+const predefinedConfluences = new Set(confluenceCategories.flatMap((category) => category.options))
 
 const createInitialForm = () => ({
   symbol: 'NQ',
   side: 'Long',
   date: format(new Date(), 'yyyy-MM-dd'),
+  tradingWeekday: '',
+  tradingMonth: '',
   time: '09:30',
   exitTime: '10:30',
   entry: '',
@@ -29,6 +51,10 @@ const createInitialForm = () => ({
   fees: '4.5',
   risk: '100',
   strategy: 'Opening Range',
+  setupUsed: '',
+  confluencesObserved: [],
+  mostImportantConfluence: '',
+  customConfluence: '',
   tag: '',
   mistakes: [],
   notes: '',
@@ -61,13 +87,31 @@ const createInitialForm = () => ({
   worstPriceReached: '',
 })
 
+function normalizeTradeForm(value) {
+  const form = { ...createInitialForm(), ...(value && typeof value === 'object' ? value : {}) }
+  const confluencesObserved = [...new Set(Array.isArray(form.confluencesObserved)
+    ? form.confluencesObserved.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim())
+    : [])]
+  return {
+    ...form,
+    tradingWeekday: tradeWeekdaySelections.includes(form.tradingWeekday) ? form.tradingWeekday : '',
+    tradingMonth: tradingMonths.includes(form.tradingMonth) ? form.tradingMonth : '',
+    setupUsed: typeof form.setupUsed === 'string' ? form.setupUsed : '',
+    confluencesObserved,
+    mostImportantConfluence: confluencesObserved.includes(form.mostImportantConfluence)
+      ? form.mostImportantConfluence
+      : '',
+    customConfluence: typeof form.customConfluence === 'string' ? form.customConfluence : '',
+  }
+}
+
 function formFromTrade(trade) {
   if (!trade) return createInitialForm()
   const localTime = (date) => {
     const value = new Date(date)
     return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`
   }
-  return {
+  return normalizeTradeForm({
     ...createInitialForm(),
     ...trade,
     date: trade.date,
@@ -82,11 +126,11 @@ function formFromTrade(trade) {
     fees: String(trade.fees ?? 0),
     resultOverride: trade.resultOverride ?? null,
     rrr: trade.rrr ?? '',
-  }
+  })
 }
 
 export default function AddTradeModal() {
-  const { addTradeOpen, setAddTradeOpen, addTrade, updateTrade, editingTrade, setEditingTrade } = useJournal()
+  const { addTradeOpen, setAddTradeOpen, addTrade, updateTrade, editingTrade, setEditingTrade, trades = [] } = useJournal()
   const { user } = useAuth()
   const location = useLocation()
   const draft = useDraft(`add-trade-${editingTrade?.id || 'new'}`, { form: formFromTrade(editingTrade), section: 'trade-basics' })
@@ -104,6 +148,12 @@ export default function AddTradeModal() {
   const requestCloseRef = useRef(null)
   const modalCloseRequestedRef = useRef(false)
   const modalStorageKey = `tradejournal:add-trade:${user?.id || 'anonymous'}:${location.pathname}`
+  const setupOptions = useMemo(() => [...new Set(trades
+    .map((trade) => trade.setupUsed)
+    .filter((setup) => typeof setup === 'string' && setup.trim()))].sort((a, b) => a.localeCompare(b)).slice(0, 50), [trades])
+  const confluenceOptions = useMemo(() => [...new Set(trades
+    .flatMap((trade) => Array.isArray(trade.confluencesObserved) ? trade.confluencesObserved : [])
+    .filter((value) => typeof value === 'string' && value.trim()))].sort((a, b) => a.localeCompare(b)).slice(0, 50), [trades])
   const setForm = useCallback((nextValue) => {
     setFormState(nextValue)
     draft.setValue((current) => ({
@@ -127,7 +177,7 @@ export default function AddTradeModal() {
     if (!addTradeOpen) return
     if (addTradeOpen) {
       if (draft.hasDraft) {
-        setFormState(draft.value.form || createInitialForm())
+        setFormState(normalizeTradeForm(draft.value.form))
       } else {
         setFormState(formFromTrade(editingTrade))
       }
@@ -185,7 +235,7 @@ export default function AddTradeModal() {
 
   useEffect(() => {
     if (draft.hasDraft) {
-      setFormState(draft.value.form || createInitialForm())
+      setFormState(normalizeTradeForm(draft.value.form))
       setActiveSection(draft.value.section || 'trade-basics')
     }
   }, [draft.hasDraft])
@@ -195,6 +245,39 @@ export default function AddTradeModal() {
   const setField = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }))
     setValidation((current) => ({ ...current, [key]: '' }))
+    setError('')
+  }
+
+  const toggleConfluence = (value) => {
+    setForm((current) => {
+      const selected = Array.isArray(current.confluencesObserved) ? current.confluencesObserved : []
+      const confluencesObserved = selected.includes(value)
+        ? selected.filter((item) => item !== value)
+        : [...selected, value]
+      return {
+        ...current,
+        confluencesObserved,
+        mostImportantConfluence: confluencesObserved.includes(current.mostImportantConfluence)
+          ? current.mostImportantConfluence
+          : '',
+      }
+    })
+    setError('')
+  }
+
+  const addCustomConfluence = () => {
+    const entered = form.customConfluence.trim().slice(0, 80)
+    if (!entered) return
+    const value = [...predefinedConfluences].find((item) => item.toLowerCase() === entered.toLowerCase()) || entered
+    setForm((current) => {
+      const selected = Array.isArray(current.confluencesObserved) ? current.confluencesObserved : []
+      const duplicate = selected.some((item) => item.toLowerCase() === value.toLowerCase())
+      return {
+        ...current,
+        confluencesObserved: duplicate ? selected : [...selected, value],
+        customConfluence: '',
+      }
+    })
     setError('')
   }
 
@@ -366,6 +449,8 @@ export default function AddTradeModal() {
 
     const savedTrade = {
       date,
+      tradingWeekday: form.tradingWeekday,
+      tradingMonth: form.tradingMonth,
       openedAt: openedAt.toISOString(),
       closedAt: closedAt.toISOString(),
       symbol,
@@ -385,6 +470,14 @@ export default function AddTradeModal() {
       rrr: rrr === null ? null : Number(rrr.toFixed(2)),
       resultOverride: form.resultOverride,
       strategy: form.strategy || 'Uncategorized',
+      setupUsed: form.setupUsed.trim(),
+      confluencesObserved: Array.isArray(form.confluencesObserved)
+        ? form.confluencesObserved.filter((value) => typeof value === 'string')
+        : [],
+      mostImportantConfluence: Array.isArray(form.confluencesObserved)
+        && form.confluencesObserved.includes(form.mostImportantConfluence)
+        ? form.mostImportantConfluence
+        : '',
       tag: form.tag || 'Manual entry',
       outcome,
       result: outcome,
@@ -468,6 +561,8 @@ export default function AddTradeModal() {
     if (target instanceof HTMLDetailsElement) target.open = true
     target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
   }
+  const customSelectedConfluences = (Array.isArray(form.confluencesObserved) ? form.confluencesObserved : [])
+    .filter((value) => !predefinedConfluences.has(value))
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
@@ -494,6 +589,7 @@ export default function AddTradeModal() {
             {[
               ['trade-basics', 'Basics', BookOpen],
               ['trade-execution', 'Execution', TrendingUp],
+              ['trade-setup-confluences', 'Setup & confluences', Crosshair],
               ['trade-discipline', 'Discipline', ClipboardCheck],
               ['trade-outcome', 'Outcome', Target],
               ['trade-screenshots', 'Screenshots', Camera],
@@ -508,7 +604,7 @@ export default function AddTradeModal() {
                 console.warn('Could not save the Add Trade section:', storageError)
               }
               jumpToSection(id)
-            }}><Icon size={13} />{label}</button>)}
+            }}><Icon size={15} aria-hidden="true" />{label}</button>)}
           </nav>
           {draft.wasRestored && <div className="draft-restored-banner" role="status"><span>Draft restored from {draft.formatDraftTime(draft.savedAt)}</span><button type="button" onClick={discardDraftAndContinue}>Discard draft</button></div>}
           {draft.hadScreenshots && <small>Screenshots are not included in drafts and must be added again.</small>}
@@ -516,7 +612,17 @@ export default function AddTradeModal() {
           <div className="form-grid">
             <label>Symbol<select name="symbol" value={form.symbol} aria-invalid={Boolean(validation.symbol)} onChange={(event) => setField('symbol', event.target.value)}><option value="">Select a symbol</option>{symbolOptions.map((item) => <option key={item}>{item}</option>)}</select>{validation.symbol && <small className="field-error">{validation.symbol}</small>}</label>
             <label>Side<select name="side" className={`trade-side-select trade-side-${form.side.toLowerCase()}`} value={form.side} onChange={(event) => setField('side', event.target.value)}><option>Long</option><option>Short</option></select></label>
-            <label>Date<input name="date" type="date" value={form.date} aria-invalid={Boolean(validation.date)} onChange={(event) => setField('date', event.target.value)} /><small className="trade-date-weekday" aria-live="polite">Weekday: {getTradeWeekday(form.date) || '—'}</small>{validation.date && <small className="field-error">{validation.date}</small>}</label>
+            <div className="trade-date-selections form-span">
+              <label>Date<input name="date" type="date" value={form.date} aria-invalid={Boolean(validation.date)} onChange={(event) => setField('date', event.target.value)} />{validation.date && <small className="field-error">{validation.date}</small>}</label>
+              <label><span className="trade-calendar-label"><CalendarDays size={15} aria-hidden="true" />Weekday</span><select name="tradingWeekday" value={form.tradingWeekday} onChange={(event) => setField('tradingWeekday', event.target.value)}>
+                <option value="">Select weekday</option>
+                {tradeWeekdaySelections.map((weekday) => <option key={weekday} value={weekday}>{weekday}</option>)}
+              </select></label>
+              <label><span className="trade-calendar-label"><CalendarRange size={15} aria-hidden="true" />Month</span><select name="tradingMonth" value={form.tradingMonth} onChange={(event) => setField('tradingMonth', event.target.value)}>
+                <option value="">Select month</option>
+                {tradingMonths.map((month) => <option key={month} value={month}>{month}</option>)}
+              </select></label>
+            </div>
             <label>Entry time<input name="time" type="time" value={form.time} onChange={(event) => setField('time', event.target.value)} /></label>
             <label>Entry price<input name="entry" type="number" step="any" placeholder="0.00" value={form.entry} aria-invalid={Boolean(validation.entry)} onChange={(event) => changePriceInput('entry', event.target.value)} />{validation.entry && <small className="field-error">{validation.entry}</small>}</label>
             <label>Exit price<input name="exit" type="number" step="any" placeholder="0.00" value={form.exit} aria-invalid={Boolean(validation.exit)} onChange={(event) => changePriceInput('exit', event.target.value)} />{validation.exit && <small className="field-error">{validation.exit}</small>}</label>
@@ -530,6 +636,61 @@ export default function AddTradeModal() {
             <label>Risk amount ($)<input name="risk" type="number" min="0" step="0.01" value={form.risk} onChange={(event) => setField('risk', event.target.value)} /></label>
             <h3 id="trade-execution" className="section-title form-span"><TrendingUp size={15} />Execution</h3>
             <label>Strategy<select name="strategy" value={form.strategy} onChange={(event) => setField('strategy', event.target.value)}>{STRATEGIES.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+            <h3 id="trade-setup-confluences" className="section-title form-span"><Crosshair size={15} />Setup and confluences</h3>
+            <label className="form-span">Setup Used<input name="setupUsed" list="trade-setup-suggestions" maxLength={100} value={form.setupUsed} onChange={(event) => setField('setupUsed', event.target.value)} placeholder="Choose a previous setup or enter a new one" /><datalist id="trade-setup-suggestions">{setupOptions.map((setup) => <option key={setup} value={setup} />)}</datalist><small>Type a custom setup or select one used in a previous trade.</small></label>
+            <div className="trade-confluence-field form-span" role="group" aria-labelledby="trade-confluences-label">
+              <span className="trade-confluence-title" id="trade-confluences-label">Confluences Observed</span>
+              <div className="trade-confluence-categories">
+                {confluenceCategories.map((category) => <fieldset className="trade-confluence-group" key={category.name}>
+                  <legend>{category.name}</legend>
+                  <div className="trade-confluence-options">
+                    {category.options.map((confluence) => <label className="trade-confluence-option" key={confluence}>
+                      <input
+                        type="checkbox"
+                        checked={form.confluencesObserved.includes(confluence)}
+                        onChange={() => toggleConfluence(confluence)}
+                      />
+                      <span>{confluence}</span>
+                    </label>)}
+                  </div>
+                </fieldset>)}
+              </div>
+              {customSelectedConfluences.length > 0 && <fieldset className="trade-confluence-group">
+                <legend>Custom Confluences</legend>
+                <div className="trade-confluence-options">
+                  {customSelectedConfluences.map((confluence) => <label className="trade-confluence-option" key={confluence}>
+                    <input type="checkbox" checked onChange={() => toggleConfluence(confluence)} />
+                    <span>{confluence}</span>
+                  </label>)}
+                </div>
+              </fieldset>}
+            </div>
+            <div className="trade-custom-confluence form-span">
+              <label>Custom confluence<input
+                name="customConfluence"
+                list="trade-confluence-suggestions"
+                maxLength={80}
+                value={form.customConfluence}
+                onChange={(event) => setField('customConfluence', event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addCustomConfluence()
+                  }
+                }}
+                placeholder="Enter or reuse a confluence"
+              /></label>
+              <datalist id="trade-confluence-suggestions">{confluenceOptions.map((confluence) => <option key={confluence} value={confluence} />)}</datalist>
+              <button type="button" disabled={!form.customConfluence.trim()} onClick={addCustomConfluence}>Add confluence</button>
+            </div>
+            <label className="form-span">Most Important Confluence<select
+              name="mostImportantConfluence"
+              value={form.mostImportantConfluence}
+              onChange={(event) => setField('mostImportantConfluence', event.target.value)}
+            >
+              <option value="">Select one (optional)</option>
+              {form.confluencesObserved.map((confluence) => <option key={confluence} value={confluence}>{confluence}</option>)}
+            </select><small>Choose one of the confluences selected above.</small></label>
             <label className="form-span">Tag<input name="tag" placeholder="Add a tag" value={form.tag} onChange={(event) => setField('tag', event.target.value)} /></label>
             <fieldset className="mistake-picker form-span"><legend>Mistakes (optional)</legend>{['FOMO', 'revenge trade', 'moved stop', 'oversized'].map((mistake) => <button type="button" key={mistake} className={form.mistakes.includes(mistake) ? 'selected' : ''} onClick={() => setField('mistakes', form.mistakes.includes(mistake) ? form.mistakes.filter((item) => item !== mistake) : [...form.mistakes, mistake])}>{mistake}</button>)}</fieldset>
             <label className="form-span">Notes<textarea name="notes" rows="3" placeholder="What did you see? How did you execute?" value={form.notes} onChange={(event) => setField('notes', event.target.value)} /></label>

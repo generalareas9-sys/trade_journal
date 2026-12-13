@@ -1,8 +1,84 @@
+export const TRADE_WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+export const TRADE_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
 export function finiteNumber(value) {
   if (value === null || value === undefined) return null
   if (typeof value === 'string' && value.trim() === '') return null
   const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : null
   return Number.isFinite(number) ? number : null
+}
+
+function validTradeSelection(trade, field, allowedValues) {
+  const value = trade?.[field] ?? trade?.extra?.[field]
+  return allowedValues.includes(value) ? value : null
+}
+
+function summarizeTradeGroup(trades, labels = {}) {
+  const pnlValues = trades
+    .map((trade) => finiteNumber(trade?.pnl))
+    .filter((pnl) => pnl !== null)
+  const winners = pnlValues.filter((pnl) => pnl > 0)
+  const losers = pnlValues.filter((pnl) => pnl < 0)
+  const grossProfit = winners.reduce((total, pnl) => total + pnl, 0)
+  const grossLoss = Math.abs(losers.reduce((total, pnl) => total + pnl, 0))
+  const netPnl = pnlValues.reduce((total, pnl) => total + pnl, 0)
+
+  return {
+    ...labels,
+    tradeCount: trades.length,
+    closedTradeCount: pnlValues.length,
+    wins: winners.length,
+    losses: losers.length,
+    breakevens: pnlValues.length - winners.length - losers.length,
+    netPnl: pnlValues.length ? netPnl : null,
+    winRatePct: pnlValues.length ? (winners.length / pnlValues.length) * 100 : null,
+    profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+    averageProfit: winners.length ? grossProfit / winners.length : null,
+    averageLoss: losers.length ? losers.reduce((total, pnl) => total + pnl, 0) / losers.length : null,
+    averagePnl: pnlValues.length ? netPnl / pnlValues.length : null,
+  }
+}
+
+function groupByLabel(trades, labelForTrade) {
+  const groups = new Map()
+  trades.forEach((trade) => {
+    const rawLabels = labelForTrade(trade)
+    const labels = Array.isArray(rawLabels) ? rawLabels : [rawLabels]
+    new Set(labels.filter((label) => typeof label === 'string').map((label) => label.trim()).filter(Boolean))
+      .forEach((label) => groups.set(label, [...(groups.get(label) || []), trade]))
+  })
+  return [...groups.entries()].sort((first, second) =>
+    second[1].length - first[1].length || first[0].localeCompare(second[0]))
+}
+
+function compactPerformanceGroups(groups, limit = 10) {
+  return groups.slice(0, limit).map(([label, trades]) => {
+    const metrics = summarizeTradeGroup(trades)
+    return [
+      label,
+      metrics.tradeCount,
+      metrics.closedTradeCount,
+      metrics.wins,
+      metrics.losses,
+      metrics.breakevens,
+      metrics.wins ? metrics.averageProfit * metrics.wins : 0,
+      metrics.losses ? Math.abs(metrics.averageLoss * metrics.losses) : 0,
+      metrics.netPnl,
+    ]
+  })
 }
 
 export function summarizeAuthenticatedTrades(tradeRows, tradeQueryFailed = false) {
@@ -17,26 +93,104 @@ export function summarizeAuthenticatedTrades(tradeRows, tradeQueryFailed = false
     }
   }
 
-  const pnlValues = (Array.isArray(tradeRows) ? tradeRows : [])
-    .map((trade) => finiteNumber(trade?.pnl))
-    .filter((pnl) => pnl !== null)
-  const winners = pnlValues.filter((pnl) => pnl > 0)
-  const losers = pnlValues.filter((pnl) => pnl < 0)
-  const netPnl = pnlValues.reduce((total, pnl) => total + pnl, 0)
-  const grossProfit = winners.reduce((total, pnl) => total + pnl, 0)
-  const grossLoss = Math.abs(losers.reduce((total, pnl) => total + pnl, 0))
+  const trades = Array.isArray(tradeRows) ? tradeRows : []
+  const overall = summarizeTradeGroup(trades)
+  const byWeekday = TRADE_WEEKDAYS.map((weekday) => summarizeTradeGroup(
+    trades.filter((trade) => validTradeSelection(trade, 'tradingWeekday', TRADE_WEEKDAYS) === weekday),
+    { weekday },
+  ))
+  const byMonth = TRADE_MONTHS.map((month) => summarizeTradeGroup(
+    trades.filter((trade) => validTradeSelection(trade, 'tradingMonth', TRADE_MONTHS) === month),
+    { month },
+  ))
+  const weekdayMonthGroups = new Map()
+  trades.forEach((trade) => {
+    const weekday = validTradeSelection(trade, 'tradingWeekday', TRADE_WEEKDAYS)
+    const month = validTradeSelection(trade, 'tradingMonth', TRADE_MONTHS)
+    if (!weekday || !month) return
+    const key = `${weekday}|${month}`
+    weekdayMonthGroups.set(key, [...(weekdayMonthGroups.get(key) || []), trade])
+  })
+  const setupGroups = groupByLabel(trades, (trade) => {
+    const value = trade?.setupUsed ?? trade?.extra?.setupUsed
+    return typeof value === 'string' ? value.trim() : ''
+  })
+  const confluenceGroups = groupByLabel(trades, (trade) => {
+    const values = trade?.confluencesObserved ?? trade?.extra?.confluencesObserved
+    return Array.isArray(values) ? values : []
+  })
+  const importantConfluenceGroups = groupByLabel(trades, (trade) => {
+    const value = trade?.mostImportantConfluence ?? trade?.extra?.mostImportantConfluence
+    return typeof value === 'string' ? value.trim() : ''
+  })
+  const weekdayMistakeGroups = new Map()
+  trades.forEach((trade) => {
+    const weekday = validTradeSelection(trade, 'tradingWeekday', TRADE_WEEKDAYS)
+    const mistakes = trade?.mistakes ?? trade?.extra?.mistakes
+    if (!weekday || !Array.isArray(mistakes)) return
+    new Set(mistakes.filter((mistake) => typeof mistake === 'string').map((mistake) => mistake.trim()).filter(Boolean))
+      .forEach((mistake) => {
+      const key = JSON.stringify([weekday, mistake])
+        weekdayMistakeGroups.set(key, [...(weekdayMistakeGroups.get(key) || []), trade])
+      })
+  })
+  const weekdayMistakePerformance = [...weekdayMistakeGroups.entries()]
+    .sort((first, second) => second[1].length - first[1].length || first[0].localeCompare(second[0]))
+    .slice(0, 20)
+    .map(([key, group]) => {
+      const [weekday, mistake] = JSON.parse(key)
+      const metrics = summarizeTradeGroup(group)
+      return [weekday, mistake, metrics.tradeCount, metrics.closedTradeCount, metrics.netPnl]
+    })
 
   return {
     available: true,
-    tradeCount: Array.isArray(tradeRows) ? tradeRows.length : 0,
-    closedTradeCount: pnlValues.length,
-    netPnl: pnlValues.length ? netPnl : null,
-    winRatePct: pnlValues.length ? (winners.length / pnlValues.length) * 100 : null,
-    profitFactor: grossLoss > 0
-      ? grossProfit / grossLoss
-      : grossProfit > 0
-        ? null
-        : null,
+    ...overall,
+    byWeekday,
+    byMonth,
+    weekdayMonthPerformance: [...weekdayMonthGroups.entries()].map(([key, group]) => {
+      const [weekday, month] = key.split('|')
+      const metrics = summarizeTradeGroup(group)
+      return [
+        weekday,
+        month,
+        metrics.tradeCount,
+        metrics.closedTradeCount,
+        metrics.wins,
+        metrics.losses,
+        metrics.breakevens,
+        metrics.wins ? metrics.averageProfit * metrics.wins : 0,
+        metrics.losses ? Math.abs(metrics.averageLoss * metrics.losses) : 0,
+        metrics.netPnl,
+      ]
+    }),
+    performanceBySetup: compactPerformanceGroups(setupGroups),
+    setupGroupCount: setupGroups.length,
+    setupGroupsOmitted: Math.max(0, setupGroups.length - 10),
+    performanceByConfluence: compactPerformanceGroups(confluenceGroups),
+    confluenceGroupCount: confluenceGroups.length,
+    confluenceGroupsOmitted: Math.max(0, confluenceGroups.length - 10),
+    performanceByMostImportantConfluence: compactPerformanceGroups(importantConfluenceGroups),
+    importantConfluenceGroupCount: importantConfluenceGroups.length,
+    importantConfluenceGroupsOmitted: Math.max(0, importantConfluenceGroups.length - 10),
+    weekdayMistakePerformance,
+    weekdayMistakeGroupsOmitted: Math.max(0, weekdayMistakeGroups.size - 20),
+    unrecordedSetupTradeCount: trades.filter((trade) => {
+      const setup = trade?.setupUsed ?? trade?.extra?.setupUsed
+      return typeof setup !== 'string' || !setup.trim()
+    }).length,
+    unrecordedConfluenceTradeCount: trades.filter((trade) => {
+      const confluences = trade?.confluencesObserved ?? trade?.extra?.confluencesObserved
+      return !Array.isArray(confluences) || !confluences.some((value) => typeof value === 'string' && value.trim())
+    }).length,
+    unrecordedImportantConfluenceTradeCount: trades.filter((trade) => {
+      const confluence = trade?.mostImportantConfluence ?? trade?.extra?.mostImportantConfluence
+      return typeof confluence !== 'string' || !confluence.trim()
+    }).length,
+    unrecordedWeekdayTradeCount: trades.filter((trade) =>
+      !validTradeSelection(trade, 'tradingWeekday', TRADE_WEEKDAYS)).length,
+    unrecordedMonthTradeCount: trades.filter((trade) =>
+      !validTradeSelection(trade, 'tradingMonth', TRADE_MONTHS)).length,
   }
 }
 
@@ -133,6 +287,25 @@ const PRIORITY_KEYS = [
   'datasetPolicy',
   'source',
   'authenticatedDatabaseRecords',
+  'byWeekday',
+  'byMonth',
+  'weekdayMonthPerformance',
+  'performanceBySetup',
+  'performanceByConfluence',
+  'performanceByMostImportantConfluence',
+  'weekdayMistakePerformance',
+  'setupGroupCount',
+  'setupGroupsOmitted',
+  'confluenceGroupCount',
+  'confluenceGroupsOmitted',
+  'importantConfluenceGroupCount',
+  'importantConfluenceGroupsOmitted',
+  'weekdayMistakeGroupsOmitted',
+  'unrecordedSetupTradeCount',
+  'unrecordedConfluenceTradeCount',
+  'unrecordedImportantConfluenceTradeCount',
+  'unrecordedWeekdayTradeCount',
+  'unrecordedMonthTradeCount',
   'currentPageContext',
   'localSimulatedBacktestingContext',
   'currentPageData',
@@ -160,7 +333,19 @@ function sanitizeContext(value, limits, state, depth = 0, parentKey = '') {
     return '[Nested context omitted]'
   }
   if (Array.isArray(value)) {
-    const itemLimit = parentKey === 'unavailableDatasets' ? Math.min(value.length, 20) : limits.array
+    const itemLimit = parentKey === 'unavailableDatasets'
+      ? Math.min(value.length, 20)
+      : parentKey === 'byWeekday'
+        ? Math.min(value.length, TRADE_WEEKDAYS.length)
+        : parentKey === 'byMonth'
+          ? Math.min(value.length, TRADE_MONTHS.length)
+          : parentKey === 'weekdayMonthPerformance'
+            ? Math.min(value.length, 84)
+            : parentKey === 'performanceBySetup' || parentKey === 'performanceByConfluence' || parentKey === 'performanceByMostImportantConfluence'
+              ? Math.min(value.length, 10)
+              : parentKey === 'weekdayMistakePerformance'
+                ? Math.min(value.length, 20)
+            : limits.array
     if (value.length > itemLimit) state.limited = true
     return value.slice(0, itemLimit).map((item) => sanitizeContext(item, limits, state, depth + 1))
   }
@@ -170,7 +355,11 @@ function sanitizeContext(value, limits, state, depth = 0, parentKey = '') {
   const priority = new Map(PRIORITY_KEYS.map((key, index) => [key, index]))
   entries.sort(([first], [second]) =>
     (priority.get(first) ?? Number.MAX_SAFE_INTEGER) - (priority.get(second) ?? Number.MAX_SAFE_INTEGER))
-  const entryLimit = parentKey === 'dataAvailability' ? Math.min(entries.length, 20) : limits.keys
+  const entryLimit = parentKey === 'dataAvailability'
+    ? Math.min(entries.length, 20)
+    : parentKey === 'summary'
+      ? Math.min(entries.length, 40)
+      : limits.keys
   if (entries.length > entryLimit) state.limited = true
 
   const output = {}

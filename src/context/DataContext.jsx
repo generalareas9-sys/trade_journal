@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { format, subDays } from 'date-fns'
 import { accounts as demoAccounts, mockTrades } from '../data/mockData'
 import { calculateStats, calculateTradePnl, filterTrades, normalizeTrade, setCurrencyDisplay, symbolPointValues } from '../utils/trading'
+import { tradeWeekdaySelections, tradingMonths } from '../utils/tradingWeekdays'
 import { useAuth } from './AuthContext'
 import * as repo from '../data/repo'
 import { registerPendingSavesFlusher } from '../data/pendingSaves'
@@ -97,6 +98,19 @@ function hydrateTrades(savedTrades, regenerateSeededTrades = false) {
       exitCondition: trade.exitCondition || mockDefaults?.exitCondition || '',
       rrr: trade.rrr ?? mockDefaults?.rrr ?? null,
       mistakes: trade.mistakes ?? mockDefaults?.mistakes ?? [],
+      tradingWeekday: typeof trade.tradingWeekday === 'string' && tradeWeekdaySelections.includes(trade.tradingWeekday)
+        ? trade.tradingWeekday
+        : '',
+      tradingMonth: typeof trade.tradingMonth === 'string' && tradingMonths.includes(trade.tradingMonth)
+        ? trade.tradingMonth
+        : '',
+      setupUsed: typeof trade.setupUsed === 'string' ? trade.setupUsed : '',
+      confluencesObserved: Array.isArray(trade.confluencesObserved)
+        ? trade.confluencesObserved.filter((value) => typeof value === 'string')
+        : [],
+      mostImportantConfluence: typeof trade.mostImportantConfluence === 'string'
+        ? trade.mostImportantConfluence
+        : '',
       account: trade.account || mockDefaults?.account || 'main',
       isDemo: trade.isDemo ?? Boolean(mockDefaults),
     })

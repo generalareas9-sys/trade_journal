@@ -1,5 +1,11 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { createSeparatedAIContext, serializeAIContext, summarizeAuthenticatedTrades } from './context.js'
+import {
+  createSeparatedAIContext,
+  serializeAIContext,
+  summarizeAuthenticatedTrades,
+  TRADE_MONTHS,
+  TRADE_WEEKDAYS,
+} from './context.js'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -42,6 +48,13 @@ CURRENT-PAGE AND EVIDENCE RULES:
 - Keep simulated backtesting data separate from actual journal trades.
 - For numerical questions about real trading performance, use authenticated database summaries and records, not client-provided statistics. If those records are unavailable or insufficient, state that limitation.
 - For the authenticated trade dataset, explicitly call statistics "recent-sample" statistics because only the latest 100 trades are retrieved.
+- Trades include user-selected tradingWeekday and tradingMonth values when recorded. These selections are independent of the calendar date; never derive, correct, or assume a missing selection from the date.
+- Use only valid saved weekday/month selections for their analyses. Explicitly mention unrecorded selections and the latest-100-trade sample limitation.
+- Authenticated summary.byWeekday and summary.byMonth contain recent-sample statistics for each saved selection, including trade count, valid-P&L count, wins, losses, breakevens, net P&L, win rate, profit factor, average profit, average loss, and average P&L.
+- summary.weekdayMonthPerformance is an array of rows in this exact order: [weekday, month, tradeCount, closedTradeCount, wins, losses, breakevens, grossProfit, grossLoss, netPnl]. Calculate win rate as wins / closedTradeCount * 100, profit factor as grossProfit / grossLoss when grossLoss is positive, average profit as grossProfit / wins, and average loss as -grossLoss / losses. Do not treat missing selection values as matches.
+- summary.performanceBySetup, summary.performanceByConfluence, and summary.performanceByMostImportantConfluence contain rows in this order: [label, tradeCount, closedTradeCount, wins, losses, breakevens, grossProfit, grossLoss, netPnl]. Their companion group counts and omitted counts disclose when only the most-used groups are included; do not make claims about omitted groups.
+- summary.weekdayMistakePerformance contains rows [weekday, mistake, tradeCount, closedTradeCount, netPnl] for the most repeated saved mistake/day pairs. Use this evidence for repeated-mistake analysis and disclose omitted groups where indicated.
+- recentTrades contains authenticated recent journal records, including selected weekday/month when recorded, setup, confluences, entry/exit, P&L, risk, psychology, mistakes, and notes. Distinguish the saved selections from the calendar trade date.
 - Apply the same bounded-dataset transparency to journal entries, notes, playbooks, snapshots, and risk calculations.
 - Use read-only analysis only. Never create, modify, delete, execute, or change data.
 - If the question needs unavailable data or the data is insufficient, say what is missing clearly.
@@ -181,7 +194,7 @@ async function handleAnthropic(system: string, messages: ChatMessage[], apiKey: 
 async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof createClient>, userId: string) {
   const [accounts, trades, journalEntries, notes, playbooks, snapshots, riskCalculations] = await Promise.all([
     supabase.from('accounts').select('id,name,broker,currency,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
-    supabase.from('trades').select('id,account_id,symbol,side,entry_time,exit_time,entry_price,exit_price,size,pnl,fees,risk_amount,rrr,strategy,tags,session,pre_analysis,followed_rules,result,psych_before,psych_after,is_demo').eq('user_id', userId).order('entry_time', { ascending: false }).limit(100),
+    supabase.from('trades').select('id,account_id,symbol,side,entry_time,exit_time,entry_price,exit_price,size,pnl,fees,risk_amount,rrr,strategy,tags,session,pre_analysis,followed_rules,entry_condition_met,management,exit_condition,risk_management,stop_loss_system,take_profit_system,result,psych_before,psych_after,notes,is_demo,extra').eq('user_id', userId).order('entry_time', { ascending: false }).limit(100),
     supabase.from('journal_entries').select('entry_date,mood,pre_market,post_trade,rules').eq('user_id', userId).order('entry_date', { ascending: false }).limit(30),
     supabase.from('notes').select('title,body,folder,updated_at').eq('user_id', userId).order('updated_at', { ascending: false }).limit(20),
     supabase.from('playbooks').select('name,description,entry_rules,exit_rules,checklist').eq('user_id', userId).order('name').limit(20),
@@ -191,6 +204,50 @@ async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof cr
 
   const tradeRows = trades.error ? null : (trades.data ?? [])
   const tradeSummary = summarizeAuthenticatedTrades(tradeRows, Boolean(trades.error))
+  const recentTradeDetails = trades.error ? null : (tradeRows ?? []).slice(0, 30).map((trade) => {
+    const extra = isRecord(trade.extra) ? trade.extra : {}
+    const savedWeekday = extra.tradingWeekday
+    const savedMonth = extra.tradingMonth
+    const savedConfluences = Array.isArray(extra.confluencesObserved)
+      ? extra.confluencesObserved.filter((value): value is string => typeof value === 'string')
+      : []
+    return {
+      date: typeof extra.date === 'string' ? extra.date : trade.entry_time,
+      tradingWeekday: typeof savedWeekday === 'string' && TRADE_WEEKDAYS.includes(savedWeekday) ? savedWeekday : null,
+      tradingMonth: typeof savedMonth === 'string' && TRADE_MONTHS.includes(savedMonth) ? savedMonth : null,
+      symbol: trade.symbol,
+      side: trade.side,
+      entry: trade.entry_price,
+      exit: trade.exit_price,
+      entryTime: trade.entry_time,
+      exitTime: trade.exit_time,
+      size: trade.size,
+      pnl: trade.pnl,
+      fees: trade.fees,
+      riskAmount: trade.risk_amount,
+      rrr: trade.rrr,
+      strategy: trade.strategy,
+      setupUsed: typeof extra.setupUsed === 'string' ? extra.setupUsed : null,
+      confluencesObserved: savedConfluences,
+      mostImportantConfluence: typeof extra.mostImportantConfluence === 'string' ? extra.mostImportantConfluence : null,
+      mistakes: Array.isArray(extra.mistakes)
+        ? extra.mistakes.filter((value): value is string => typeof value === 'string')
+        : [],
+      session: trade.session,
+      preAnalysis: trade.pre_analysis,
+      followedRules: trade.followed_rules,
+      entryConditionMet: trade.entry_condition_met,
+      management: trade.management,
+      exitCondition: trade.exit_condition,
+      riskManagement: trade.risk_management,
+      stopLossSystem: trade.stop_loss_system,
+      takeProfitSystem: trade.take_profit_system,
+      psychBefore: trade.psych_before,
+      psychAfter: trade.psych_after,
+      notes: trade.notes,
+      result: trade.result,
+    }
+  })
   const dataAvailability = {
     accounts: accounts.error ? 'unavailable' : `${accounts.data?.length ?? 0} records (latest 20 limit)`,
     trades: trades.error ? 'unavailable' : `${tradeRows?.length ?? 0} records (latest 100 limit)`,
@@ -205,7 +262,7 @@ async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof cr
     source: 'Authenticated database records fetched with the verified user Authorization header and RLS/user_id filters.',
     accounts: accounts.error ? null : (accounts.data ?? []).slice(0, 20),
     datasetPolicy: {
-      trades: 'Most recent 100 trades only; does not represent lifetime performance. All calculations are recent-sample statistics.',
+      trades: 'Most recent 100 trades only; does not represent lifetime performance. All calculations are recent-sample statistics. Weekday/month breakdowns use only valid manually saved tradingWeekday and tradingMonth selections; missing selections are unrecorded and are never inferred from the calendar date.',
       accounts: 'Latest 20 account records.',
       journalEntries: 'Latest 30 journal entries.',
       notes: 'Latest 20 notes.',
@@ -218,7 +275,7 @@ async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof cr
       .map(([dataset]) => dataset),
     dataAvailability,
     summary: tradeSummary,
-    recentTrades: trades.error ? null : (tradeRows ?? []).slice(0, 30),
+    recentTrades: recentTradeDetails,
     journalEntries: journalEntries.error ? null : (journalEntries.data ?? []).slice(0, 30),
     notes: notes.error ? null : (notes.data ?? []).slice(0, 20),
     playbooks: playbooks.error ? null : (playbooks.data ?? []).slice(0, 20),

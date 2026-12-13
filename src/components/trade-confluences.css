@@ -1,0 +1,140 @@
+.trade-form-steps button {
+  gap: 8px;
+}
+
+.trade-form-steps button svg {
+  flex: 0 0 auto;
+  color: var(--purple);
+}
+
+.trade-date-selections {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.trade-date-selections label {
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.trade-date-selections select {
+  font-size: var(--fs-base);
+}
+
+.trade-calendar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.trade-calendar-label svg {
+  flex: 0 0 auto;
+  color: var(--purple);
+  stroke-width: 2;
+}
+
+.trade-confluence-field {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 10px;
+}
+
+.trade-confluence-title {
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trade-confluence-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.trade-confluence-group {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+.trade-confluence-group legend {
+  padding: 0 5px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trade-confluence-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trade-confluence-option {
+  display: inline-flex !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  gap: 6px !important;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text-2) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+}
+
+.trade-confluence-option input {
+  width: 14px !important;
+  min-height: 14px !important;
+  margin: 0;
+  accent-color: var(--purple);
+}
+
+.trade-custom-confluence {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.trade-custom-confluence label {
+  flex: 1;
+}
+
+.trade-custom-confluence button {
+  min-height: 35px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--card-soft);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trade-custom-confluence button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+  .trade-date-selections {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trade-confluence-categories {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
