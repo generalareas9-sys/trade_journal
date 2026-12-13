@@ -10,7 +10,12 @@ import { Link } from 'react-router-dom'
 import { EmptyState } from '../components/UiElements'
 import { FileBarChart } from 'lucide-react'
 import PrintableReport from '../components/PrintableReport'
-import { calculateWeekdayPerformance } from '../utils/tradingWeekdays'
+import {
+  calculateWeekdayPerformance,
+  filterTradesByWeekdayAndMonth,
+  tradingMonths,
+  tradingWeekdays,
+} from '../utils/tradingWeekdays'
 import '../reports-additions.css'
 
 const tabs = [
@@ -28,7 +33,7 @@ const tabs = [
   'Psychology',
   'Edge',
 ]
-const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const weekdays = ['Sunday', ...tradingWeekdays, 'Saturday']
 const chartAxis = { fill: 'var(--muted)', fontSize: 12, fontFamily: 'Inter' }
 
 function groupedPsychologyTrades(trades, keyFor) {
@@ -135,10 +140,17 @@ function WeekdayPerformanceReport({ trades }) {
 }
 
 export default function Reports() {
-  const { trades: allTrades = [], filteredTrades: trades, stats, setAddTradeOpen, setEditingTrade } = useJournal()
+  const { trades: allTrades = [], filteredTrades: dateFilteredTrades = [], setAddTradeOpen, setEditingTrade } = useJournal()
   const [tab, setTab] = useState('Overview')
   const [printPeriod, setPrintPeriod] = useState('week')
   const [printDate, setPrintDate] = useState(format(new Date(), 'yyyy-MM-dd'))
+  const [weekdayFilter, setWeekdayFilter] = useState('')
+  const [monthFilter, setMonthFilter] = useState('')
+  const trades = useMemo(
+    () => filterTradesByWeekdayAndMonth(dateFilteredTrades, weekdayFilter, monthFilter),
+    [dateFilteredTrades, weekdayFilter, monthFilter],
+  )
+  const stats = useMemo(() => calculateStats(trades), [trades])
 
   const grouping = useMemo(() => {
     const keyFor = (trade) => {
@@ -256,6 +268,16 @@ export default function Reports() {
   ]
 
   return <div className="page-content">
+    <div className="rp-scope-filters" aria-label="Filter reports by trading day and month">
+      <label><CalendarClock size={18} aria-hidden="true" /><span className="scope-filter-label">Day</span><select value={weekdayFilter} onChange={(event) => setWeekdayFilter(event.target.value)}>
+        <option value="">All Days</option>
+        {tradingWeekdays.map((weekday) => <option key={weekday} value={weekday}>{weekday}</option>)}
+      </select></label>
+      <label><CalendarClock size={18} aria-hidden="true" /><span className="scope-filter-label">Month</span><select value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)}>
+        <option value="">All months</option>
+        {tradingMonths.map((month) => <option key={month} value={month}>{month}</option>)}
+      </select></label>
+    </div>
     <div className="rp-print-controls">
       <label><span>PDF period</span><select value={printPeriod} onChange={(event) => setPrintPeriod(event.target.value)}><option value="week">Week</option><option value="month">Month</option></select></label>
       <label><span>Choose a date in the period</span><input type="date" value={printDate} onChange={(event) => setPrintDate(event.target.value)} /></label>
