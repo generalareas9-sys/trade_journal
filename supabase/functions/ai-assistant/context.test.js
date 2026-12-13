@@ -5,6 +5,8 @@ import {
   finiteNumber,
   serializeAIContext,
   summarizeAuthenticatedTrades,
+  TRADE_MONTHS,
+  TRADE_WEEKDAYS,
 } from './context.js'
 
 test('finiteNumber rejects missing, empty, and non-finite P&L values', () => {
@@ -48,6 +50,112 @@ test('empty authenticated trade datasets do not imply zero P&L', () => {
   assert.equal(summary.tradeCount, 0)
   assert.equal(summary.closedTradeCount, 0)
   assert.equal(summary.netPnl, null)
+})
+
+test('authenticated summaries analyze saved weekday, month, and paired selections', () => {
+  const summary = summarizeAuthenticatedTrades([
+    { date: '2026-12-07', tradingWeekday: 'Monday', tradingMonth: 'December', setupUsed: 'Reversal', confluencesObserved: ['FVG'], mostImportantConfluence: 'FVG', mistakes: ['FOMO'], pnl: 100 },
+    { date: '2026-12-11', tradingWeekday: 'Monday', tradingMonth: 'December', setupUsed: 'Breakout', confluencesObserved: ['RSI'], mostImportantConfluence: 'RSI', mistakes: ['Moved stop'], pnl: -25 },
+    { date: '2026-01-07', extra: { tradingWeekday: 'Wednesday', tradingMonth: 'January' }, setupUsed: 'Reversal', confluencesObserved: ['FVG'], mostImportantConfluence: 'FVG', mistakes: ['FOMO'], pnl: 50 },
+    { date: '2026-12-08', pnl: 700 },
+    { date: '2026-01-08', tradingWeekday: 'Someday', tradingMonth: 'Smarch', pnl: -10 },
+  ])
+  const monday = summary.byWeekday.find(({ weekday }) => weekday === 'Monday')
+  const december = summary.byMonth.find(({ month }) => month === 'December')
+  const mondayDecember = summary.weekdayMonthPerformance.find(([weekday, month]) =>
+    weekday === 'Monday' && month === 'December')
+
+  assert.equal(monday.tradeCount, 2)
+  assert.equal(monday.closedTradeCount, 2)
+  assert.equal(monday.netPnl, 75)
+  assert.equal(monday.winRatePct, 50)
+  assert.equal(monday.profitFactor, 4)
+  assert.equal(december.tradeCount, 2)
+  assert.equal(december.netPnl, 75)
+  assert.equal(december.averageProfit, 100)
+  assert.equal(december.averageLoss, -25)
+  assert.deepEqual(mondayDecember, ['Monday', 'December', 2, 2, 1, 1, 0, 100, 25, 75])
+  assert.equal(summary.unrecordedWeekdayTradeCount, 2)
+  assert.equal(summary.unrecordedMonthTradeCount, 2)
+  assert.equal(summary.byWeekday.find(({ weekday }) => weekday === 'Wednesday').netPnl, 50)
+  assert.deepEqual(summary.performanceBySetup[0], ['Reversal', 2, 2, 2, 0, 0, 150, 0, 150])
+  assert.equal(summary.performanceByConfluence.find(([name]) => name === 'FVG')[1], 2)
+  assert.equal(summary.performanceByMostImportantConfluence.find(([name]) => name === 'FVG')[1], 2)
+  assert.deepEqual(summary.weekdayMistakePerformance.find(([weekday, mistake]) =>
+    weekday === 'Monday' && mistake === 'FOMO'), ['Monday', 'FOMO', 1, 1, 100])
+  assert.equal(summary.unrecordedSetupTradeCount, 2)
+  assert.deepEqual(summary.byWeekday.map(({ weekday }) => weekday), TRADE_WEEKDAYS)
+  assert.deepEqual(summary.byMonth.map(({ month }) => month), TRADE_MONTHS)
+})
+
+test('client weekday, month, and P&L cannot replace authenticated analysis', () => {
+  const authenticatedSummary = summarizeAuthenticatedTrades([
+    { tradingWeekday: 'Monday', tradingMonth: 'December', pnl: 40 },
+  ])
+  const separated = createSeparatedAIContext({
+    tradingWeekday: 'Friday',
+    tradingMonth: 'January',
+    recentTrades: [{ tradingWeekday: 'Friday', tradingMonth: 'January', pnl: 50000 }],
+    allTime: { netPnl: 50000 },
+  }, {
+    summary: authenticatedSummary,
+    recentTrades: [{ tradingWeekday: 'Monday', tradingMonth: 'December', pnl: 40 }],
+  })
+
+  assert.equal(separated.authenticatedDatabaseRecords.summary.netPnl, 40)
+  assert.equal(separated.authenticatedDatabaseRecords.summary.byWeekday.find(({ weekday }) =>
+    weekday === 'Monday').netPnl, 40)
+  assert.equal(separated.authenticatedDatabaseRecords.recentTrades[0].tradingWeekday, 'Monday')
+  assert.equal(separated.currentPageData.allTime.netPnl, 50000)
+  assert.equal(separated.currentPageData.authority, 'Not authoritative evidence for real journal performance.')
+})
+
+test('manual weekday and month analyses do not infer missing selections from trade dates', () => {
+  const summary = summarizeAuthenticatedTrades([
+    { date: '2026-12-07', pnl: 100 },
+    { date: '2026-12-08', tradingWeekday: 'Monday', pnl: 50 },
+    { date: '2026-12-09', tradingMonth: 'December', pnl: -25 },
+  ])
+
+  assert.equal(summary.byWeekday.find(({ weekday }) => weekday === 'Monday').tradeCount, 1)
+  assert.equal(summary.byWeekday.find(({ weekday }) => weekday === 'Tuesday').tradeCount, 0)
+  assert.equal(summary.byMonth.find(({ month }) => month === 'December').tradeCount, 1)
+  assert.equal(summary.unrecordedWeekdayTradeCount, 2)
+  assert.equal(summary.unrecordedMonthTradeCount, 2)
+  assert.equal(summary.weekdayMonthPerformance.length, 0)
+})
+
+test('bounded AI context preserves all weekday, month, and saved weekday-month summaries', () => {
+  const trades = TRADE_WEEKDAYS.flatMap((tradingWeekday, weekdayIndex) =>
+    TRADE_MONTHS.map((tradingMonth, monthIndex) => ({
+      tradingWeekday,
+      tradingMonth,
+      setupUsed: `Setup-${tradingWeekday}-${tradingMonth}-${'S'.repeat(80)}`,
+      confluencesObserved: [`Confluence-${tradingWeekday}-${tradingMonth}-${'C'.repeat(60)}`],
+      mostImportantConfluence: `Confluence-${tradingWeekday}-${tradingMonth}-${'C'.repeat(60)}`,
+      mistakes: [`Mistake-${tradingWeekday}-${tradingMonth}`],
+      pnl: weekdayIndex - monthIndex,
+    })),
+  )
+  const separated = createSeparatedAIContext({}, {
+    summary: summarizeAuthenticatedTrades(trades),
+  })
+  const serialized = serializeAIContext(separated)
+  const parsed = JSON.parse(serialized)
+  const summary = parsed.authenticatedDatabaseRecords.summary
+
+  assert.ok(serialized.length <= 8000)
+  assert.equal(summary.byWeekday.length, 7)
+  assert.equal(summary.byMonth.length, 12)
+  assert.equal(summary.weekdayMonthPerformance.length, 84)
+  assert.equal(summary.performanceBySetup.length, 10)
+  assert.equal(summary.performanceByConfluence.length, 10)
+  assert.equal(summary.performanceByMostImportantConfluence.length, 10)
+  assert.equal(summary.setupGroupsOmitted, 74)
+  assert.equal(summary.confluenceGroupsOmitted, 74)
+  assert.equal(summary.importantConfluenceGroupsOmitted, 74)
+  assert.equal(summary.weekdayMistakeGroupsOmitted, 64)
+  assert.equal(summary.weekdayMistakePerformance.length, 20)
 })
 
 test('client context cannot overwrite authenticated records or inject an authenticated user ID', () => {
