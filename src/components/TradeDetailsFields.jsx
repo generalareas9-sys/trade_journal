@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Brain, Camera, Check, ClipboardCheck, LoaderCircle, Target, TrendingUp, X } from 'lucide-react'
+import { Brain, CalendarCheck, Camera, Check, ClipboardCheck, LoaderCircle, Target, TrendingUp, X } from 'lucide-react'
 import { currency } from '../utils/trading'
 import { getSignedUrl } from '../data/storage'
 
@@ -222,7 +222,7 @@ export default function TradeDetailsFields({ form, set, onError, uploadingScreen
     <TextArea label="Stop loss system" value={form.stopLossSystem} onChange={(value) => set('stopLossSystem', value)} placeholder="Where and why was the SL placed?" />
     <TextArea label="Take profit system" value={form.takeProfitSystem} onChange={(value) => set('takeProfitSystem', value)} placeholder="Where and why was the TP placed?" />
     <details className="plan-review-section" id="trade-plan-review">
-      <summary><Target size={15} aria-hidden="true" />Plan and review</summary>
+      <summary><CalendarCheck size={15} aria-hidden="true" />Plan and review</summary>
       <div className="details-grid plan-review-grid">
         <label className="field">Planned stop-loss price<input type="number" step="any" value={form.plannedStopLoss ?? ''} onChange={(event) => set('plannedStopLoss', event.target.value)} /></label>
         <label className="field">Planned take-profit price<input type="number" step="any" value={form.plannedTakeProfit ?? ''} onChange={(event) => set('plannedTakeProfit', event.target.value)} /></label>
