@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { calculateTradePnl } from '../utils/trading'
+import { tradeExtraFromRow, tradeExtraToRow } from './tradeExtra'
 
 /*
  * Exported row mappers: tradeFromRow, tradeToRow, journalFromRow,
@@ -105,48 +106,6 @@ const arrayFields = {
   accounts: new Set(),
 }
 
-const tradeExtraFields = [
-  'date',
-  'mistakes',
-  'outcome',
-  'pointValue',
-  'pnlOverride',
-  'resultOverride',
-  'status',
-  'rMultiple',
-  'tag',
-  'quantity',
-  'contractExpiry',
-  'contractMultiplier',
-  'tickSize',
-  'tickValue',
-  'plannedStopLoss',
-  'plannedTakeProfit',
-  'setupGrade',
-  'confidence',
-  'emotionBefore',
-  'emotionAfter',
-  'marketCondition',
-  'timeframe',
-  'lessonLearned',
-  'takeAgain',
-  'bestPriceReached',
-  'worstPriceReached',
-]
-const tradeExtraNumericFields = new Set([
-  'pointValue',
-  'pnlOverride',
-  'rMultiple',
-  'quantity',
-  'contractMultiplier',
-  'tickSize',
-  'tickValue',
-  'plannedStopLoss',
-  'plannedTakeProfit',
-  'confidence',
-  'bestPriceReached',
-  'worstPriceReached',
-])
 const legacyTradeTagPrefixes = {
   'mistake:': ['mistakes', 'array'],
   'outcome:': ['outcome'],
@@ -227,21 +186,17 @@ export function tradeFromRow(row) {
   if (!trade) return null
   const extra = row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra) ? row.extra : {}
   const legacy = legacyTradeMetadata(row.tags)
-  for (const field of tradeExtraFields) {
-    if (Object.prototype.hasOwnProperty.call(extra, field)) {
-      let value = extra[field]
-      if (tradeExtraNumericFields.has(field) && value !== null && value !== '') {
-        const numeric = Number(value)
-        if (!Number.isNaN(numeric)) value = numeric
-      } else if (field === 'mistakes' && !Array.isArray(value)) value = []
-      trade[field] = value
-    } else if (Object.prototype.hasOwnProperty.call(legacy.metadata, field)) {
-      trade[field] = legacy.metadata[field]
-    }
-  }
+  Object.assign(trade, tradeExtraFromRow(extra, legacy.metadata))
   trade.tags = legacy.userTags
   if (!trade.tag) trade.tag = trade.tags[0] || ''
   if (!trade.mistakes) trade.mistakes = []
+  trade.setupUsed = typeof trade.setupUsed === 'string' ? trade.setupUsed : ''
+  trade.confluencesObserved = Array.isArray(trade.confluencesObserved)
+    ? trade.confluencesObserved.filter((value) => typeof value === 'string')
+    : []
+  trade.mostImportantConfluence = typeof trade.mostImportantConfluence === 'string'
+    ? trade.mostImportantConfluence
+    : ''
   trade.date = trade.date || (trade.openedAt ? String(trade.openedAt).slice(0, 10) : '')
   trade.entryTime = trade.openedAt
   trade.exitTime = trade.closedAt
@@ -264,19 +219,7 @@ export function tradeToRow(trade) {
   const row = toRow(normalized, tradeFields, 'trades')
   row.tags = Array.isArray(normalized.tags) ? normalized.tags.filter((tag) => typeof tag === 'string') : []
   row.result = normalized.result ?? normalized.outcome
-  row.extra = {}
-  for (const field of tradeExtraFields) {
-    if (normalized[field] === undefined) continue
-    let value = normalized[field]
-    if (tradeExtraNumericFields.has(field)) {
-      if (value === '') value = null
-      else if (value !== null) {
-        const numeric = Number(value)
-        value = Number.isFinite(numeric) ? numeric : null
-      }
-    } else if (field === 'mistakes' && !Array.isArray(value)) value = []
-    row.extra[field] = value
-  }
+  row.extra = tradeExtraToRow(normalized)
   if (['all', 'main', 'funded', ''].includes(row.account_id)) delete row.account_id
   delete row.id
   return row
