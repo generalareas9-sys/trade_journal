@@ -32,7 +32,7 @@ Deno.serve(async (request: Request) => {
 
   const userId = authData.user.id
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } })
-  for (const table of ['trades', 'journal_entries', 'notes', 'playbooks', 'accounts', 'profiles']) {
+  for (const table of ['trades', 'payouts', 'journal_entries', 'notes', 'playbooks', 'accounts', 'profiles']) {
     const { error } = await admin.from(table).delete().eq('user_id', userId)
     if (error) return response(500, { error: `Could not remove account data from ${table}.` })
   }
