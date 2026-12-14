@@ -25,6 +25,7 @@ const ROUTE_SEO = {
   '/signup': { title: 'Create Your Account | TradeJournal', description: 'Create a TradeJournal account to record trades, review decisions, and track your trading performance.' },
   '/onboarding': { title: 'Welcome | TradeJournal', description: 'Set up your TradeJournal workspace.' },
   '/progress-tracker': { title: 'Progress Tracker | TradeJournal', description: 'Track your trading habits, daily consistency, and progress over time.' },
+  '/payouts': { title: 'Payouts | TradeJournal', description: 'Track the money you have withdrawn and the milestones you reached.' },
   '/help': { title: 'Help Center | TradeJournal', description: 'Find answers and guidance for recording trades, managing your journal, and understanding TradeJournal features.' },
   '/changelog': { title: 'Changelog | TradeJournal', description: 'See product updates and improvements to the TradeJournal trading journal.' },
   '/contact': { title: 'Contact | TradeJournal', description: 'Contact the TradeJournal team with questions, feedback, or support requests.' },
@@ -38,7 +39,7 @@ const ROUTE_SEO = {
   '/admin/payments': { title: 'Admin Payments | TradeJournal', description: 'Review and approve TradeJournal manual payment requests.' },
 }
 const PRIVATE_ROUTES = new Set([
-  '/home', '/settings', '/trades', '/journal', '/reports', '/import', '/risk-calculator',
+  '/home', '/settings', '/trades', '/journal', '/reports', '/payouts', '/import', '/risk-calculator',
   '/weekly-review', '/notebook', '/playbooks', '/backtesting', '/progress-tracker', '/onboarding', '/forgot-password',
   '/reset-password', '/plans', '/checkout', '/payment/success', '/admin/payments',
 ])
@@ -98,6 +99,7 @@ const Home = lazy(() => import('./pages/Home'))
 const DailyJournal = lazy(() => import('./pages/DailyJournal'))
 const TradeLog = lazy(() => import('./pages/TradeLog'))
 const Reports = lazy(() => import('./pages/Reports'))
+const Payouts = lazy(() => import('./pages/Payouts'))
 const WeeklyReview = lazy(() => import('./pages/WeeklyReview'))
 const ProgressTracker = lazy(() => import('./pages/ProgressTracker'))
 const RiskCalculator = lazy(() => import('./pages/RiskCalculator'))
@@ -314,7 +316,7 @@ export default function App() {
   }, [location.pathname])
 
   useLayoutEffect(() => {
-    const workspacePaths = ['/', '/home', '/journal', '/trades', '/import', '/reports', '/weekly-review', '/progress-tracker', '/notebook', '/playbooks', '/backtesting', '/risk-calculator', '/settings', '/help', '/contact', '/changelog']
+    const workspacePaths = ['/', '/home', '/journal', '/trades', '/import', '/reports', '/payouts', '/weekly-review', '/progress-tracker', '/notebook', '/playbooks', '/backtesting', '/risk-calculator', '/settings', '/help', '/contact', '/changelog']
     const workspacePage = workspacePaths.includes(location.pathname)
     document.documentElement.classList.toggle('dark-theme', workspacePage && dark)
     document.documentElement.style.colorScheme = workspacePage && dark ? 'dark' : 'light'
@@ -373,6 +375,7 @@ export default function App() {
               <Route path="/trades" element={<Suspense fallback={<Skeleton variant="trade-log" />}><TradeLog /></Suspense>} />
               <Route path="/import" element={<TradeImport />} />
               <Route path="/reports" element={<Suspense fallback={<Skeleton variant="reports" />}><Reports /></Suspense>} />
+              <Route path="/payouts" element={<Payouts />} />
               <Route path="/weekly-review" element={<WeeklyReview />} />
               <Route path="/progress-tracker" element={<ProgressTracker />} />
               <Route path="/notebook" element={<Suspense fallback={<Skeleton variant="notebook" />}><Notebook /></Suspense>} />
