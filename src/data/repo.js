@@ -1,23 +1,25 @@
 import { supabase } from '../lib/supabase'
 import { calculateTradePnl } from '../utils/trading'
+import { payoutFromRow, payoutToRow } from '../utils/payouts'
+import { isMissingTableError, normalizeSupabaseError } from './supabaseErrors'
 import { tradeExtraFromRow, tradeExtraToRow } from './tradeExtra'
 
 /*
  * Exported row mappers: tradeFromRow, tradeToRow, journalFromRow,
  * journalToRow, noteFromRow, noteToRow, playbookFromRow, playbookToRow,
- * accountFromRow, accountToRow.
+ * accountFromRow, accountToRow, payoutFromRow, payoutToRow.
  * Exported data access: listTrades, createTrade, updateTrade, deleteTrade,
  * insertTradesBulk, deleteTradesByBatch, deleteDemoTrades, listJournalEntries,
  * upsertJournalEntry, deleteJournalEntry, listNotes, createNote, updateNote, deleteNote,
  * listPlaybooks, createPlaybook, updatePlaybook, deletePlaybook, listAccounts,
- * createAccount, updateAccount, deleteAccount, getProfileSettings,
+ * createAccount, updateAccount, deleteAccount, listPayouts, createPayout,
+ * updatePayout, deletePayout, upsertPayout, deleteAllPayouts, getProfileSettings,
  * updateProfileSettings, updateProfileDisplayName.
  * Account cleanup: deleteAllUserRows, deleteAllTrades.
  */
 
 const PAGE_SIZE = 1000
 const BULK_SIZE = 500
-const SCHEMA_ERROR_MESSAGE = 'Your database is missing a column. Run the latest supabase/schema.sql in the Supabase SQL Editor.'
 const JOURNAL_MOODS = ['😞', '😐', '🙂', '😄', '🔥']
 
 function journalMoodFromRow(value) {
@@ -35,15 +37,6 @@ function journalNumber(value, fallback = null) {
   if (value === null || value === undefined || value === '') return fallback
   const number = Number(value)
   return Number.isFinite(number) ? number : fallback
-}
-
-function normalizeSupabaseError(error) {
-  const message = typeof error?.message === 'string' ? error.message : ''
-  if (/schema cache|column/i.test(message)) {
-    console.warn(error)
-    return new Error(SCHEMA_ERROR_MESSAGE)
-  }
-  return error
 }
 
 const tradeFields = [
@@ -339,6 +332,10 @@ export function accountToRow(account) {
   return row
 }
 
+export { payoutFromRow, payoutToRow }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 async function runQuery(buildQuery, mapData = (data) => data) {
   try {
     const { data, error, count } = await buildQuery()
@@ -469,7 +466,7 @@ export async function deleteAllTrades(userId) {
 
 export async function deleteAllUserRows(userId) {
   if (!userId) return { data: null, error: new Error('A signed-in user is required.') }
-  const tables = ['trades', 'journal_entries', 'notes', 'playbooks', 'accounts', 'profiles']
+  const tables = ['trades', 'payouts', 'journal_entries', 'notes', 'playbooks', 'accounts', 'profiles']
   const deleted = {}
   for (const table of tables) {
     const result = await runQuery(
@@ -566,6 +563,55 @@ export async function deleteAccount(id) {
   return deleteOne('accounts', id)
 }
 
+export async function listPayouts(userId) {
+  if (!userId) return { data: null, error: new Error('A signed-in user is required to load payouts.') }
+  try {
+    const payouts = []
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from('payouts')
+        .select('*')
+        .eq('user_id', userId)
+        .order('payout_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1)
+      if (error) return { data: null, error: normalizeSupabaseError(error) }
+      payouts.push(...(data || []).map(payoutFromRow))
+      if (!data || data.length < PAGE_SIZE) break
+    }
+    return { data: payouts, error: null }
+  } catch (error) {
+    return { data: null, error: normalizeSupabaseError(error) }
+  }
+}
+
+export async function createPayout(payout) {
+  const row = payoutToRow(payout)
+  if (payout?.id && UUID_PATTERN.test(payout.id)) row.id = payout.id
+  return runQuery(() => supabase.from('payouts').insert(row).select('*').single(), payoutFromRow)
+}
+
+export async function updatePayout(id, patch) {
+  const row = payoutToRow(patch)
+  delete row.id
+  return runQuery(() => supabase.from('payouts').update(row).eq('id', id).select('*').single(), payoutFromRow)
+}
+
+export async function upsertPayout(payout) {
+  const row = payoutToRow(payout)
+  if (payout?.id && UUID_PATTERN.test(payout.id)) row.id = payout.id
+  return runQuery(() => supabase.from('payouts').upsert(row, { onConflict: 'id' }).select('*').single(), payoutFromRow)
+}
+
+export async function deletePayout(id) {
+  return deleteOne('payouts', id)
+}
+
+export async function deleteAllPayouts(userId) {
+  if (!userId) return { data: null, error: new Error('A signed-in user is required to delete payouts.') }
+  return runQuery(() => supabase.from('payouts').delete().eq('user_id', userId).select('id'), (rows) => ({ count: rows?.length || 0 }))
+}
+
 export async function getProfileSettings(userId) {
   if (!userId) return { data: null, error: new Error('A user id is required to load settings.') }
   return runQuery(() => supabase.from('profiles').select('settings,display_name').eq('user_id', userId).maybeSingle(), (profile) => ({
@@ -586,11 +632,14 @@ export async function updateProfileDisplayName(userId, displayName) {
 
 export async function getUserDataCounts(userId) {
   if (!userId) return { data: null, error: new Error('A signed-in user is required to count account data.') }
-  const tables = ['trades', 'journal_entries', 'notes', 'playbooks', 'accounts']
+  const tables = ['trades', 'journal_entries', 'notes', 'playbooks', 'accounts', 'payouts']
   const results = await Promise.all(tables.map(async (table) => {
     try {
       const { count, error } = await supabase.from(table).select('id', { count: 'exact', head: true }).eq('user_id', userId)
-      if (error) return { table, error: normalizeSupabaseError(error) }
+      if (error) {
+        if (table === 'payouts' && isMissingTableError(error)) return { table, count: 'Not migrated' }
+        return { table, error: normalizeSupabaseError(error) }
+      }
       return { table, count: count ?? 0 }
     } catch (error) {
       return { table, error: normalizeSupabaseError(error) }
