@@ -371,6 +371,7 @@ export function SettingsPage() {
       const validated = migrateBackup(parsed)
       setBackup({ data: parsed, validated, counts: {
         accounts: validated.accounts?.length || 0, trades: validated.trades.length,
+        payouts: validated.payouts?.length || 0,
         journal: Object.keys(validated.journal || {}).length, notes: validated.notes?.length || 0,
         playbooks: validated.playbooks?.length || 0,
       } })
@@ -470,6 +471,7 @@ export function SettingsPage() {
         <h4>Rows visible to this account</h4>
         {connectionLoading && !connectionCounts ? <p role="status">Loading row counts...</p> : connectionCounts ? <ul>
           <li>Trades: {connectionCounts.trades}</li>
+          <li>Payouts: {connectionCounts.payouts}</li>
           <li>Journal entries: {connectionCounts.journal_entries}</li>
           <li>Notes: {connectionCounts.notes}</li>
           <li>Playbooks: {connectionCounts.playbooks}</li>
@@ -535,6 +537,18 @@ export function SettingsPage() {
       ].map(([key, label, description]) => <label className="settings-preference-row" key={key}><span><strong>{label}</strong><small>{description}</small></span><input type="number" min="0" step="any" value={settings[key] ?? (key === 'riskWarningThreshold' ? 2 : '')} onChange={(event) => {
         setSettings((current) => ({ ...current, [key]: event.target.value === '' ? '' : Number(event.target.value), ...(key === 'monthlyPnlGoal' ? { monthlyGoalConfigured: true } : {}) }))
       }} /></label>)}
+      <label className="settings-preference-row">
+        <span>
+          <strong>Let the AI assistant see my payout totals</strong>
+          <small>Off by default. Shares only totals per currency and payout count — never individual payouts, notes, firm names, or images.</small>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-preference-checkbox"
+          checked={settings.sharePayoutTotalsWithAi === true}
+          onChange={(event) => setSettings((current) => ({ ...current, sharePayoutTotalsWithAi: event.target.checked }))}
+        />
+      </label>
       <p className="settings-autosaved">Preferences save automatically to your account.</p>
     </div>
     if (tab === 'Data') return <div className="settings-tab-content">
@@ -545,7 +559,7 @@ export function SettingsPage() {
     </div>
     return <div className="settings-tab-content settings-danger-content">
       <section><h3>Delete all my trades</h3><p>Deletes every trade from your account and removes trade screenshot files. Your journal, notes, playbooks, and account remain.</p><p className="set-danger-count">Trades to be removed: <strong>{trades.length}</strong></p><label className="settings-field"><span>Type DELETE to confirm</span><input autoComplete="off" value={deleteTradesText} onChange={(event) => setDeleteTradesText(event.target.value)} /></label><button className="settings-danger-button" disabled={busy || deleteTradesText !== 'DELETE'} onClick={removeTrades}>{busy ? 'Deleting...' : 'Delete all my trades'}</button></section>
-      <section><h3>Delete my account and data</h3><p>Permanently deletes your profile, trades, journal entries, notes, playbooks, accounts, and all files in your screenshots folder, then removes your authentication account.</p><label className="settings-field"><span>Type DELETE to confirm</span><input autoComplete="off" value={deleteAccountText} onChange={(event) => setDeleteAccountText(event.target.value)} /></label><button className="settings-danger-button" disabled={busy || deleteAccountText !== 'DELETE'} onClick={removeAccount}>{busy ? 'Deleting account...' : 'Delete my account and data'}</button></section>
+      <section><h3>Delete my account and data</h3><p>Permanently deletes your profile, trades, payouts, journal entries, notes, playbooks, accounts, and all files in your screenshots folder, then removes your authentication account.</p><label className="settings-field"><span>Type DELETE to confirm</span><input autoComplete="off" value={deleteAccountText} onChange={(event) => setDeleteAccountText(event.target.value)} /></label><button className="settings-danger-button" disabled={busy || deleteAccountText !== 'DELETE'} onClick={removeAccount}>{busy ? 'Deleting account...' : 'Delete my account and data'}</button></section>
     </div>
   }
 
