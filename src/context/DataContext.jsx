@@ -11,6 +11,8 @@ import { SkeletonCard, SkeletonRows } from '../components/UiElements'
 
 const DATA_SCHEMA_VERSION = 7
 const pendingBackupKey = (userId) => `trade-journal-pending-backup:${userId}`
+const pendingBackupDismissalKey = (userId, savedAt) =>
+  `trade-journal-dismissed-pending-backup:${userId}:${savedAt}`
 const LEGACY_KEYS = {
   trades: 'trade-journal-trades',
   range: 'trade-journal-range',
@@ -1798,7 +1800,36 @@ export function DataProvider({ children }) {
     resetAllData,
   }), [data, setTrades, clearAllTrades, setLocalValue, setThemeChoice, setProfile, updateSettingsSlot, setPlaybooks, setJournal, setNotes, setAccounts, accountTrades, filteredTrades, stats, storageUsage, saveStatus, saveErrorMessage, localBackup, retryPendingSaves, restoreLocalBackup, flushPendingSaves, journalSaveStatus, dataLoading, dataError, featureLoadErrors, retryLoad, sidebarOpen, addTradeOpen, editingTrade, toast, notify, addTrade, updateTrade, deleteTrade, saveAiHistory, addBacktestSnapshot, deleteBacktestSnapshot, addRiskCalculation, deleteRiskCalculation, importTrades, undoImport, removeDemoTrades, loadDemoData, addAccount, updateAccount, deleteAccount, addPayout, updatePayout, deletePayout, exportBackup, replaceData, resetAllData])
 
-  const pendingBackupForUser = user && localBackup?.ownerId === user.id && localBackup.loadedFromDisk
+  const [dismissedBackupNoticeKey, setDismissedBackupNoticeKey] = useState('')
+  const hasCurrentBackupNotice = user &&
+    localBackup?.ownerId === user.id &&
+    localBackup.loadedFromDisk
+  const currentBackupNoticeKey = hasCurrentBackupNotice
+    ? pendingBackupDismissalKey(user.id, localBackup.savedAt || 'unknown')
+    : ''
+  let backupNoticeDismissed = Boolean(currentBackupNoticeKey) && dismissedBackupNoticeKey === currentBackupNoticeKey
+  if (currentBackupNoticeKey && !backupNoticeDismissed) {
+    try {
+      backupNoticeDismissed = window.localStorage.getItem(currentBackupNoticeKey) === 'true'
+    } catch (error) {
+      console.warn('Could not read the backup reminder dismissal:', error)
+    }
+  }
+  const pendingBackupForUser =
+    user &&
+    localBackup?.ownerId === user.id &&
+    localBackup.loadedFromDisk &&
+    !backupNoticeDismissed
+  const dismissPendingBackupNotice = () => {
+    if (!currentBackupNoticeKey) return
+    try {
+      window.localStorage.setItem(currentBackupNoticeKey, 'true')
+      setDismissedBackupNoticeKey(currentBackupNoticeKey)
+    } catch (error) {
+      console.error('Could not remember the backup reminder dismissal:', error)
+      notify('Could not remember this dismissal. Please check your browser storage settings.')
+    }
+  }
   const saveNotice = <>
     {user && saveErrorMessage && <section className="pending-save-banner" role="alert">
       <div><strong>Not saved. Check your connection. Retry</strong><span>{saveErrorMessage}</span></div>
@@ -1813,6 +1844,7 @@ export function DataProvider({ children }) {
         const result = await restoreLocalBackup()
         if (result.error) setSaveErrorMessage(result.error.message || 'The backup could not be restored.')
       }}>Restore backup</button>
+      <button type="button" className="button-secondary" onClick={dismissPendingBackupNotice}>Dismiss</button>
     </section>}
   </>
 
