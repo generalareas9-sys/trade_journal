@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { ProtectedRoute, PublicOnlyRoute, RequireSubscription } from './components/RouteGuards'
+import { ProtectedRoute, PublicOnlyRoute, RequireAdmin, RequireSubscription } from './components/RouteGuards'
 import Sidebar from './components/Sidebar'
 import Topbar from './components/Topbar'
 import AddTradeModal from './components/AddTradeModal'
@@ -365,7 +365,9 @@ export default function App() {
           <Route path="/plans" element={<PlansPage />} />
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/payment/success" element={<PaymentSuccessPage />} />
-          <Route path="/admin/payments" element={<AdminPaymentsPage />} />
+          <Route element={<RequireAdmin />}>
+            <Route path="/admin/payments" element={<AdminPaymentsPage />} />
+          </Route>
 
           <Route element={<RequireSubscription />}>
             <Route element={<ProtectedLayout />}>
