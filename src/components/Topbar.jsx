@@ -10,7 +10,7 @@ import TradeDrawer from './TradeDrawer'
 import NotificationCenter from './NotificationCenter'
 import { currency } from '../utils/trading'
 
-const titles = { '/': ['Dashboard', 'Your trading performance at a glance.'], '/home': ['Home', 'Your trading workspace and recommended next steps.'], '/journal': ['Daily journal', 'Reflect on your sessions and build better habits.'], '/trades': ['Trade log', 'Review every trade, detail by detail.'], '/import': ['Import trades', 'Bring your broker history into your journal.'], '/reports': ['Reports', 'Understand your edge with a deeper performance breakdown.'], '/weekly-review': ['Weekly review', 'Review your performance, discipline, and lessons week by week.'], '/progress-tracker': ['Progress tracker', 'Build consistency by tracking your daily trading habits.'], '/notebook': ['Notebook', 'Keep your trading ideas and learnings in one place.'], '/playbooks': ['Playbooks', 'Your best setups, documented and ready to repeat.'], '/backtesting': ['Backtesting', 'Test your strategies with historical setups.'], '/settings': ['Settings', 'Manage your workspace and preferences.'] }
+const titles = { '/': ['Dashboard', 'Your trading performance at a glance.'], '/home': ['Home', 'Your trading workspace and recommended next steps.'], '/journal': ['Daily journal', 'Reflect on your sessions and build better habits.'], '/trades': ['Trade log', 'Review every trade, detail by detail.'], '/import': ['Import trades', 'Bring your broker history into your journal.'], '/reports': ['Reports', 'Understand your edge with a deeper performance breakdown.'], '/payouts': ['Payouts', 'Track the money you have withdrawn and the milestones you reached'], '/weekly-review': ['Weekly review', 'Review your performance, discipline, and lessons week by week.'], '/progress-tracker': ['Progress tracker', 'Build consistency by tracking your daily trading habits.'], '/notebook': ['Notebook', 'Keep your trading ideas and learnings in one place.'], '/playbooks': ['Playbooks', 'Your best setups, documented and ready to repeat.'], '/backtesting': ['Backtesting', 'Test your strategies with historical setups.'], '/settings': ['Settings', 'Manage your workspace and preferences.'] }
 
 export default function Topbar() {
   const location = useLocation()
@@ -35,6 +35,7 @@ export default function Topbar() {
       ['Daily Journal', '/journal', 'Daily reflections'],
       ['Trade Log', '/trades', 'Search and review trades'],
       ['Reports', '/reports', 'Performance reports'],
+      ['Payouts', '/payouts', 'Withdrawals, milestones, and proof'],
       ['Weekly review', '/weekly-review', 'Weekly performance and reflections'],
       ['Progress tracker', '/progress-tracker', 'Daily trading rules, streaks, and consistency'],
       ['Notebook', '/notebook', 'Notes and ideas'],
