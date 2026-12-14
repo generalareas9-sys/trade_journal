@@ -3,6 +3,12 @@ import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useSubscription } from '../context/SubscriptionContext'
 import { checkManualPaymentStatus } from '../data/manualPaymentStatus'
+import {
+  evaluateAdminGuard,
+  evaluateSubscriptionGuard,
+  shouldRedirectPaymentRecovery,
+  shouldRunPaymentRecovery,
+} from '../utils/accessControl'
 
 function FullScreenLoader({ message = 'Loading...' }) {
   return (
@@ -25,19 +31,25 @@ function FullScreenLoader({ message = 'Loading...' }) {
 
 export function ProtectedRoute() {
   const { user, loading } = useAuth()
+  const { isAdmin, adminLoading } = useSubscription()
   const location = useLocation()
   const navigate = useNavigate()
   const checkedPaymentRecovery = useRef(null)
 
   useEffect(() => {
-    if (loading || !user) {
+    if (!user) {
       checkedPaymentRecovery.current = null
       return undefined
     }
-
-    const isPaymentStatusPage = location.pathname === '/payment/success'
-    const isExplicitCheckoutRetry = new URLSearchParams(location.search).get('retry') === 'true'
-    if (isPaymentStatusPage || isExplicitCheckoutRetry || checkedPaymentRecovery.current === user.id) {
+    if (!shouldRunPaymentRecovery({
+      user,
+      authLoading: loading,
+      isAdmin,
+      adminLoading,
+      pathname: location.pathname,
+      search: location.search,
+      checkedUserId: checkedPaymentRecovery.current,
+    })) {
       return undefined
     }
 
@@ -45,12 +57,8 @@ export function ProtectedRoute() {
     let active = true
     checkManualPaymentStatus()
       .then((result) => {
-        if (!active || !result.hasRequest) return
-        const needsFollowUp =
-          result.status === 'pending' ||
-          result.status === 'rejected' ||
-          (result.status === 'approved' && !result.subscriptionActive)
-        if (needsFollowUp) {
+        if (!active) return
+        if (shouldRedirectPaymentRecovery(result)) {
           navigate('/payment/success?pending=true', { replace: true })
         }
       })
@@ -62,7 +70,7 @@ export function ProtectedRoute() {
     return () => {
       active = false
     }
-  }, [loading, user, location.pathname, location.search, navigate])
+  }, [loading, user, isAdmin, adminLoading, location.pathname, location.search, navigate])
 
   if (loading && !user) return <FullScreenLoader />
   if (!user) return <Navigate to="/welcome" replace state={{ from: location }} />
@@ -81,19 +89,55 @@ export function PublicOnlyRoute() {
 }
 
 /**
- * Route guard requiring an active subscription.
- * Unsubscribed users are redirected to /plans.
+ * Route guard requiring an active subscription (administrators are exempt).
+ * Unsubscribed non-admin users are redirected to /plans.
  */
 export function RequireSubscription() {
-  const { hasActiveSubscription, loading } = useSubscription()
+  const { user } = useAuth()
+  const { hasActiveSubscription, isAdmin, loading, adminLoading } = useSubscription()
   const location = useLocation()
 
-  if (loading) {
+  const decision = evaluateSubscriptionGuard({
+    user,
+    hasActiveSubscription,
+    isAdmin,
+    loading,
+    adminLoading,
+  })
+
+  if (decision.status === 'loading') {
     return <FullScreenLoader message="Checking subscription..." />
   }
 
-  if (!hasActiveSubscription) {
-    return <Navigate to="/plans" replace state={{ from: location }} />
+  if (decision.status === 'redirect') {
+    return <Navigate to={decision.redirectTo} replace state={{ from: location }} />
+  }
+
+  return <Outlet />
+}
+
+/**
+ * Route guard requiring server-verified administrator access.
+ * Non-admin users are redirected away from administrative pages.
+ */
+export function RequireAdmin() {
+  const { user, loading: authLoading } = useAuth()
+  const { isAdmin, adminLoading } = useSubscription()
+  const location = useLocation()
+
+  const decision = evaluateAdminGuard({
+    user,
+    isAdmin,
+    authLoading,
+    adminLoading,
+  })
+
+  if (decision.status === 'loading') {
+    return <FullScreenLoader message="Checking permissions..." />
+  }
+
+  if (decision.status === 'redirect') {
+    return <Navigate to={decision.redirectTo} replace state={{ from: location }} />
   }
 
   return <Outlet />

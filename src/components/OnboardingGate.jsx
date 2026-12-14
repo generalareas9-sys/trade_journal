@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useSubscription } from '../context/SubscriptionContext'
 import { updateProfileSettings } from '../data/repo'
 import { useJournal } from '../hooks/useJournal'
+import { shouldBypassOnboardingGate } from '../utils/accessControl'
 
 function hasJournalEntries(journal) {
   return Object.values(journal || {}).some((entry) => entry && Object.entries(entry).some(([key, value]) => (
@@ -19,6 +21,7 @@ function GateMessage({ children, action, label }) {
 
 export default function OnboardingGate() {
   const { user, profile, refreshProfile } = useAuth()
+  const { isAdmin, adminLoading } = useSubscription()
   const { dataLoading, dataError, retryLoad, trades = [], journal = [], setSettings } = useJournal()
   const location = useLocation()
   const [profileReady, setProfileReady] = useState(false)
@@ -89,7 +92,15 @@ export default function OnboardingGate() {
   if (!profileReady) {
     return <GateMessage>Preparing your workspace…</GateMessage>
   }
-  if (onboardingCompleted) return <Outlet />
+  const onboardingGateDecision = shouldBypassOnboardingGate({
+    isAdmin,
+    adminLoading,
+    onboardingCompleted,
+  })
+  if (onboardingGateDecision.status === 'loading') {
+    return <GateMessage>Preparing your workspace…</GateMessage>
+  }
+  if (onboardingGateDecision.status === 'allow') return <Outlet />
   if (dataError) {
     return <GateMessage action={retryLoad} label="Try again">Your journal data could not be loaded: {dataError}</GateMessage>
   }

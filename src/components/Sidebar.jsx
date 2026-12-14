@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Activity, BarChart3, BookOpen, Calculator, CalendarDays, CalendarRange, ChevronLeft, CircleHelp, CreditCard, Home as HomeIcon, LayoutDashboard, LogOut, NotebookPen, Settings, SlidersHorizontal, Swords, Target, Wallet, X } from 'lucide-react'
+import { Activity, BarChart3, BookOpen, Calculator, CalendarDays, CalendarRange, ChevronLeft, CircleHelp, CreditCard, Home as HomeIcon, LayoutDashboard, LogOut, NotebookPen, Settings, ShieldAlert, SlidersHorizontal, Swords, Target, Wallet, X } from 'lucide-react'
 import { useJournal } from '../hooks/useJournal'
 import { useAuth } from '../context/AuthContext'
+import { useSubscription } from '../context/SubscriptionContext'
 import { clearUserDrafts } from '../hooks/useDraft'
 import ProfileAvatar from './ProfileAvatar'
 
@@ -23,6 +24,7 @@ const links = [
 export default function Sidebar({ collapsed, onCollapse }) {
   const { sidebarOpen, setSidebarOpen, notify, flushPendingSaves } = useJournal()
   const { signOut, profile, user } = useAuth()
+  const { isAdmin } = useSubscription()
   const navigate = useNavigate()
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -88,6 +90,11 @@ export default function Sidebar({ collapsed, onCollapse }) {
             </button>
             {profileMenuOpen && (
               <div className="sidebar-profile-menu" role="menu">
+                {isAdmin && (
+                  <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); setSidebarOpen(false); navigate('/admin/payments') }}>
+                    <ShieldAlert size={15} /> Admin Queue
+                  </button>
+                )}
                 <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); navigate('/plans') }}>
                   <CreditCard size={15} /> Subscription Plans
                 </button>
