@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { supabase } from '../lib/supabase'
 import { useAuth } from './AuthContext'
 import { CURRENCIES } from '../config/plans'
+import { verifyServerAdminAccess } from '../data/adminAccess'
+import { isSubscriptionActive } from '../utils/accessControl'
 
 const SubscriptionContext = createContext(null)
 
@@ -28,6 +30,8 @@ export function SubscriptionProvider({ children }) {
   const [subscription, setSubscription] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminLoading, setAdminLoading] = useState(Boolean(user?.id))
 
   const detected = useMemo(() => detectDefaultRegion(), [])
   const [currency, setCurrency] = useState(() => {
@@ -123,18 +127,48 @@ export function SubscriptionProvider({ children }) {
     }
   }, [user, refreshSubscription])
 
-  // Active check
-  const hasActiveSubscription = useMemo(() => {
-    if (!subscription) return false
-    if (subscription.status !== 'active') return false
-    const expiresAt = new Date(subscription.current_period_end)
-    return expiresAt.getTime() > Date.now()
-  }, [subscription])
+  // Server-verified administrator access check (does not trust client email or metadata)
+  useEffect(() => {
+    let active = true
+    if (!user?.id) {
+      setIsAdmin(false)
+      setAdminLoading(false)
+      return () => { active = false }
+    }
+
+    setIsAdmin(false)
+    setAdminLoading(true)
+    void verifyServerAdminAccess()
+      .then((allowed) => {
+        if (active) setIsAdmin(Boolean(allowed))
+      })
+      .catch(() => {
+        if (active) setIsAdmin(false)
+      })
+      .finally(() => {
+        if (active) setAdminLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [user?.id])
+
+  // Active check (strictly customer subscription status)
+  const hasActiveSubscription = useMemo(
+    () => isSubscriptionActive(subscription),
+    [subscription],
+  )
+
+  const hasWorkspaceAccess = hasActiveSubscription || isAdmin
 
   const value = useMemo(
     () => ({
       subscription,
       hasActiveSubscription,
+      hasWorkspaceAccess,
+      isAdmin,
+      adminLoading,
       loading,
       error,
       refreshSubscription,
@@ -143,7 +177,7 @@ export function SubscriptionProvider({ children }) {
       country,
       setCountry,
     }),
-    [subscription, hasActiveSubscription, loading, error, refreshSubscription, currency, handleSetCurrency, country],
+    [subscription, hasActiveSubscription, hasWorkspaceAccess, isAdmin, adminLoading, loading, error, refreshSubscription, currency, handleSetCurrency, country],
   )
 
   return <SubscriptionContext.Provider value={value}>{children}</SubscriptionContext.Provider>
