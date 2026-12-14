@@ -123,6 +123,29 @@ create table if not exists public.risk_calculations (
     check (jsonb_typeof(results) = 'object')
 );
 
+create table if not exists public.payouts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  payout_date date not null default current_date,
+  amount numeric(14, 2) not null check (amount > 0),
+  currency text not null default 'USD' check (char_length(btrim(currency)) between 1 and 16),
+  type text not null default 'Payout withdrawn' check (
+    type in ('Payout withdrawn', 'Challenge passed', 'Milestone / achievement', 'Other')
+  ),
+  period_label text not null default '' check (char_length(period_label) <= 120),
+  account_id uuid references public.accounts (id) on delete set null,
+  firm text not null default '' check (char_length(firm) <= 120),
+  status text not null default 'Received' check (status in ('Requested', 'Received')),
+  description text not null default '' check (char_length(description) <= 2000),
+  tags text[] not null default '{}'::text[],
+  screenshots jsonb not null default '[]'::jsonb check (
+    jsonb_typeof(screenshots) = 'array' and jsonb_array_length(screenshots) <= 5
+  ),
+  extra jsonb not null default '{}'::jsonb check (jsonb_typeof(extra) = 'object'),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists accounts_user_id_created_at_idx
   on public.accounts (user_id, created_at desc);
 create index if not exists trades_user_id_entry_time_idx
@@ -145,6 +168,28 @@ create index if not exists backtest_snapshots_user_created_at_idx
   on public.backtest_snapshots (user_id, created_at desc);
 create index if not exists risk_calculations_user_created_at_idx
   on public.risk_calculations (user_id, created_at desc);
+create index if not exists payouts_user_id_payout_date_idx
+  on public.payouts (user_id, payout_date desc);
+create index if not exists payouts_user_id_account_id_idx
+  on public.payouts (user_id, account_id)
+  where account_id is not null;
+
+create or replace function public.set_payouts_updated_at()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists set_payouts_updated_at_trigger on public.payouts;
+create trigger set_payouts_updated_at_trigger
+  before update on public.payouts
+  for each row
+  execute function public.set_payouts_updated_at();
 
 alter table public.accounts enable row level security;
 alter table public.trades enable row level security;
@@ -155,13 +200,16 @@ alter table public.profiles enable row level security;
 alter table public.ai_conversation_history enable row level security;
 alter table public.backtest_snapshots enable row level security;
 alter table public.risk_calculations enable row level security;
+alter table public.payouts enable row level security;
 
 revoke all on table public.ai_conversation_history from anon;
 revoke all on table public.backtest_snapshots from anon;
 revoke all on table public.risk_calculations from anon;
+revoke all on table public.payouts from anon;
 grant select, insert, update, delete on table public.ai_conversation_history to authenticated;
 grant select, insert, update, delete on table public.backtest_snapshots to authenticated;
 grant select, insert, update, delete on table public.risk_calculations to authenticated;
+grant select, insert, update, delete on table public.payouts to authenticated;
 
 drop policy if exists "accounts_select_own" on public.accounts;
 create policy "accounts_select_own" on public.accounts
@@ -279,6 +327,24 @@ create policy risk_calculations_update_own on public.risk_calculations
 drop policy if exists risk_calculations_delete_own on public.risk_calculations;
 create policy risk_calculations_delete_own on public.risk_calculations
   for delete to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "payouts_select_own" on public.payouts;
+create policy "payouts_select_own" on public.payouts
+  for select to authenticated
+  using (auth.uid() = user_id);
+drop policy if exists "payouts_insert_own" on public.payouts;
+create policy "payouts_insert_own" on public.payouts
+  for insert to authenticated
+  with check (auth.uid() = user_id);
+drop policy if exists "payouts_update_own" on public.payouts;
+create policy "payouts_update_own" on public.payouts
+  for update to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+drop policy if exists "payouts_delete_own" on public.payouts;
+create policy "payouts_delete_own" on public.payouts
+  for delete to authenticated
+  using (auth.uid() = user_id);
 
 insert into storage.buckets (id, name, public)
 values ('screenshots', 'screenshots', false)

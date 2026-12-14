@@ -22,3 +22,13 @@
 .set-danger-count strong {
   font-variant-numeric: tabular-nums;
 }
+
+.settings-preference-row input.settings-preference-checkbox {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  justify-self: end;
+  accent-color: var(--purple, #6c5ce7);
+  cursor: pointer;
+}

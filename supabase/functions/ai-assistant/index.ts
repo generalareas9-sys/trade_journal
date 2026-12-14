@@ -24,6 +24,7 @@ APP MAP:
 - Daily Journal: /journal
 - Trade Log: /trades
 - Reports: /reports
+- Payouts: /payouts
 - Weekly review: /weekly-review
 - Progress tracker: /progress-tracker
 - Notebook: /notebook
@@ -192,7 +193,7 @@ async function handleAnthropic(system: string, messages: ChatMessage[], apiKey: 
 }
 
 async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof createClient>, userId: string) {
-  const [accounts, trades, journalEntries, notes, playbooks, snapshots, riskCalculations] = await Promise.all([
+  const [accounts, trades, journalEntries, notes, playbooks, snapshots, riskCalculations, profileRow] = await Promise.all([
     supabase.from('accounts').select('id,name,broker,currency,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
     supabase.from('trades').select('id,account_id,symbol,side,entry_time,exit_time,entry_price,exit_price,size,pnl,fees,risk_amount,rrr,strategy,tags,session,pre_analysis,followed_rules,entry_condition_met,management,exit_condition,risk_management,stop_loss_system,take_profit_system,result,psych_before,psych_after,notes,is_demo,extra').eq('user_id', userId).order('entry_time', { ascending: false }).limit(100),
     supabase.from('journal_entries').select('entry_date,mood,pre_market,post_trade,rules').eq('user_id', userId).order('entry_date', { ascending: false }).limit(30),
@@ -200,7 +201,32 @@ async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof cr
     supabase.from('playbooks').select('name,description,entry_rules,exit_rules,checklist').eq('user_id', userId).order('name').limit(20),
     supabase.from('backtest_snapshots').select('strategy,symbol,snapshot,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
     supabase.from('risk_calculations').select('title,inputs,results,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
+    supabase.from('profiles').select('settings').eq('user_id', userId).maybeSingle(),
   ])
+
+  const profileSettings = isRecord(profileRow.data?.settings) ? profileRow.data.settings : {}
+  const appSettings = isRecord(profileSettings.appSettings) ? profileSettings.appSettings : {}
+  const sharePayoutTotals = appSettings.sharePayoutTotalsWithAi === true
+  let payoutTotalsSummary: { count: number; totalsByCurrency: Array<{ currency: string; count: number; total: number }> } | null = null
+  if (sharePayoutTotals) {
+    const payoutsRes = await supabase.from('payouts').select('amount,currency').eq('user_id', userId)
+    if (!payoutsRes.error && Array.isArray(payoutsRes.data)) {
+      const grouped = new Map<string, { currency: string; count: number; total: number }>()
+      for (const row of payoutsRes.data) {
+        const amount = Number(row.amount)
+        if (!Number.isFinite(amount) || amount <= 0) continue
+        const currency = typeof row.currency === 'string' && row.currency.trim() ? row.currency.trim().toUpperCase() : 'USD'
+        const current = grouped.get(currency) ?? { currency, count: 0, total: 0 }
+        current.count += 1
+        current.total = Number((current.total + amount).toFixed(2))
+        grouped.set(currency, current)
+      }
+      payoutTotalsSummary = {
+        count: payoutsRes.data.length,
+        totalsByCurrency: [...grouped.values()],
+      }
+    }
+  }
 
   const tradeRows = trades.error ? null : (trades.data ?? [])
   const tradeSummary = summarizeAuthenticatedTrades(tradeRows, Boolean(trades.error))
@@ -281,6 +307,7 @@ async function fetchAuthenticatedWorkspaceContext(supabase: ReturnType<typeof cr
     playbooks: playbooks.error ? null : (playbooks.data ?? []).slice(0, 20),
     backtestSnapshots: snapshots.error ? null : (snapshots.data ?? []).slice(0, 20),
     riskCalculations: riskCalculations.error ? null : (riskCalculations.data ?? []).slice(0, 20),
+    ...(payoutTotalsSummary ? { payoutTotalsSummary } : {}),
   }
 }
 

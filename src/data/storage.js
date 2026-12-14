@@ -2,14 +2,16 @@ import { supabase } from '../lib/supabase'
 
 const BUCKET = 'screenshots'
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+const PAYOUT_MAX_FILE_SIZE = 5 * 1024 * 1024
 const SIGNED_URL_CACHE_MS = 50 * 60 * 1000
 const signedUrlCache = new Map()
 
-async function compressImage(file) {
+async function compressImage(file, maxFileSize = MAX_FILE_SIZE) {
   if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     throw new Error('Choose a PNG, JPG, or WebP image.')
   }
-  if (file.size > MAX_FILE_SIZE) throw new Error('Images must be 10 MB or smaller.')
+  const limitMb = Math.round(maxFileSize / (1024 * 1024))
+  if (file.size > maxFileSize) throw new Error(`Images must be ${limitMb} MB or smaller.`)
 
   const imageUrl = URL.createObjectURL(file)
   try {
@@ -65,9 +67,9 @@ async function compressAvatar(file) {
   }
 }
 
-async function uploadImage(path, file) {
+async function uploadImage(path, file, maxFileSize = MAX_FILE_SIZE) {
   try {
-    const blob = await compressImage(file)
+    const blob = await compressImage(file, maxFileSize)
     const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
       contentType: 'image/jpeg',
       upsert: true,
@@ -92,6 +94,17 @@ export async function uploadJournalImage(userId, date, index, file) {
     return { path: null, error: new Error('A user, journal date, and image number are required.') }
   }
   return uploadImage(`${userId}/journal/${date}/${index}.jpg`, file)
+}
+
+export async function uploadPayoutScreenshot(userId, payoutId, file) {
+  if (!userId || !payoutId) {
+    return { path: null, error: new Error('A user and payout id are required.') }
+  }
+  const suffix = typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID().slice(0, 8)
+    : Math.random().toString(36).slice(2, 10)
+  const fileName = `${Date.now()}-${suffix}.jpg`
+  return uploadImage(`${userId}/payouts/${payoutId}/${fileName}`, file, PAYOUT_MAX_FILE_SIZE)
 }
 
 export async function uploadAvatar(userId, file) {
@@ -142,6 +155,31 @@ export async function deleteTradeScreenshots(userId, tradeId) {
   if (!userId || !tradeId) return { error: new Error('A user and trade are required.') }
   try {
     const paths = [`${userId}/${tradeId}/before.jpg`, `${userId}/${tradeId}/after.jpg`]
+    const { error } = await supabase.storage.from(BUCKET).remove(paths)
+    if (!error) paths.forEach((path) => signedUrlCache.delete(path))
+    return { error }
+  } catch (error) {
+    return { error }
+  }
+}
+
+export async function deletePayoutScreenshots(userId, payoutId, knownPaths = []) {
+  if (!userId || !payoutId) return { error: new Error('A user and payout are required.') }
+  try {
+    const pathSet = new Set(
+      (Array.isArray(knownPaths) ? knownPaths : []).filter(
+        (path) => typeof path === 'string' && path.trim() && !path.startsWith('data:'),
+      ),
+    )
+    const folder = `${userId}/payouts/${payoutId}`
+    const { data: listed, error: listError } = await supabase.storage.from(BUCKET).list(folder, { limit: 100 })
+    if (!listError && Array.isArray(listed)) {
+      for (const item of listed) {
+        if (item?.id !== null && item?.name) pathSet.add(`${folder}/${item.name}`)
+      }
+    }
+    const paths = [...pathSet]
+    if (!paths.length) return { error: null }
     const { error } = await supabase.storage.from(BUCKET).remove(paths)
     if (!error) paths.forEach((path) => signedUrlCache.delete(path))
     return { error }

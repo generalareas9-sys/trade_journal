@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import { useJournal } from '../hooks/useJournal'
 import { calculateStats, filterTrades } from '../utils/trading'
+import { summarizePayoutsByCurrency } from '../utils/payouts'
 import {
   getLatestBacktestingContext,
   subscribeToBacktestingContext,
@@ -13,7 +14,7 @@ import {
 import './ai-assistant.css'
 
 /* Pages the assistant is allowed to send the user to (buttons in replies). */
-const ROUTES = ['/home', '/', '/journal', '/trades', '/reports', '/weekly-review', '/progress-tracker', '/notebook', '/playbooks', '/backtesting', '/risk-calculator', '/settings', '/import', '/help', '/changelog']
+const ROUTES = ['/home', '/', '/journal', '/trades', '/reports', '/payouts', '/weekly-review', '/progress-tracker', '/notebook', '/playbooks', '/backtesting', '/risk-calculator', '/settings', '/import', '/help', '/changelog']
 
 const DEFAULT_SUGGESTIONS = [
   'Summarize my performance',
@@ -42,6 +43,10 @@ const PAGE_INTELLIGENCE = {
   '/reports': {
     name: 'Reports',
     suggestions: ['Summarize this report period', 'Compare my best and worst sessions', 'Explain my profit factor'],
+  },
+  '/payouts': {
+    name: 'Payouts',
+    suggestions: ['How can I review my payout consistency?', 'What milestones should I document?', 'Take me to my reports'],
   },
   '/weekly-review': {
     name: 'Weekly Review',
@@ -235,6 +240,7 @@ export default function AiAssistant({ variant = 'card' }) {
     playbooks = [],
     backtestSnapshots = [],
     riskCalculations = [],
+    payouts = [],
     playbookChecklists = {},
   } = useJournal()
   const storageKey = `tj-ai-chat:${user?.id ?? 'guest'}`
@@ -343,6 +349,19 @@ export default function AiAssistant({ variant = 'card' }) {
         inputs: calculation.inputs,
         results: calculation.results,
       })),
+      ...(settings.sharePayoutTotalsWithAi === true ? {
+        payoutTotalsSummary: (() => {
+          const summary = summarizePayoutsByCurrency(payouts)
+          return {
+            count: summary.totalCount,
+            totalsByCurrency: summary.currencies.map((group) => ({
+              currency: group.currency,
+              count: group.count,
+              total: group.allTimeTotal,
+            })),
+          }
+        })(),
+      } : {}),
     }
   }, [
     trades,
@@ -350,12 +369,14 @@ export default function AiAssistant({ variant = 'card' }) {
     accounts.length,
     settings.monthlyGoalConfigured,
     settings.progressTrackerRules,
+    settings.sharePayoutTotalsWithAi,
     firstName,
     location.pathname,
     notes,
     playbooks,
     backtestSnapshots,
     riskCalculations,
+    payouts,
     playbookChecklists,
     backtestingContext,
   ])

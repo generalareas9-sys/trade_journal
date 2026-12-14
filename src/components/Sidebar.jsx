@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Activity, BarChart3, BookOpen, Calculator, CalendarDays, CalendarRange, ChevronLeft, CircleHelp, CreditCard, Home as HomeIcon, LayoutDashboard, LogOut, NotebookPen, Settings, SlidersHorizontal, Swords, Target, X } from 'lucide-react'
+import { Activity, BarChart3, BookOpen, Calculator, CalendarDays, CalendarRange, ChevronLeft, CircleHelp, CreditCard, Home as HomeIcon, LayoutDashboard, LogOut, NotebookPen, Settings, SlidersHorizontal, Swords, Target, Wallet, X } from 'lucide-react'
 import { useJournal } from '../hooks/useJournal'
 import { useAuth } from '../context/AuthContext'
 import { clearUserDrafts } from '../hooks/useDraft'
@@ -11,6 +11,7 @@ const links = [
   { to: '/journal', label: 'Daily Journal', icon: CalendarDays },
   { to: '/trades', label: 'Trade Log', icon: Activity },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/payouts', label: 'Payouts', icon: Wallet },
   { to: '/weekly-review', label: 'Weekly review', icon: CalendarRange },
   { to: '/progress-tracker', label: 'Progress tracker', icon: Target },
   { to: '/notebook', label: 'Notebook', icon: NotebookPen },

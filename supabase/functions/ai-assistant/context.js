@@ -237,6 +237,18 @@ export function createSeparatedAIContext(clientContext, authenticatedWorkspaceCo
     notebook: Array.isArray(client.notebook) ? client.notebook.slice(0, 20) : null,
     playbooks: Array.isArray(client.playbooks) ? client.playbooks.slice(0, 20) : null,
     riskCalculations: Array.isArray(client.riskCalculations) ? client.riskCalculations.slice(0, 20) : null,
+    ...(isRecord(client.payoutTotalsSummary) ? {
+      payoutTotalsSummary: {
+        count: Number(client.payoutTotalsSummary.count) || 0,
+        totalsByCurrency: Array.isArray(client.payoutTotalsSummary.totalsByCurrency)
+          ? client.payoutTotalsSummary.totalsByCurrency.slice(0, 12).map((item) => ({
+            currency: typeof item?.currency === 'string' ? item.currency.slice(0, 16) : 'USD',
+            count: Number(item?.count) || 0,
+            total: Number(item?.total) || 0,
+          }))
+          : [],
+      },
+    } : {}),
   }
   return {
     authenticatedDatabaseRecords: {

@@ -6,10 +6,10 @@ import { tradeWeekdaySelections, tradingMonths } from '../utils/tradingWeekdays'
 import { useAuth } from './AuthContext'
 import * as repo from '../data/repo'
 import { registerPendingSavesFlusher } from '../data/pendingSaves'
-import { deleteScreenshot, deleteTradeScreenshots } from '../data/storage'
+import { deletePayoutScreenshots, deleteScreenshot, deleteTradeScreenshots } from '../data/storage'
 import { SkeletonCard, SkeletonRows } from '../components/UiElements'
 
-const DATA_SCHEMA_VERSION = 6
+const DATA_SCHEMA_VERSION = 7
 const pendingBackupKey = (userId) => `trade-journal-pending-backup:${userId}`
 const LEGACY_KEYS = {
   trades: 'trade-journal-trades',
@@ -34,6 +34,7 @@ const SETTINGS_DEFAULTS = {
   themePreference: 'dark',
   themeChosen: false,
   theme: true,
+  sharePayoutTotalsWithAi: false,
 }
 const IMPORT_SETTINGS_DEFAULTS = {
   dateFormat: 'auto',
@@ -125,6 +126,7 @@ function defaultData() {
   return {
     schemaVersion: DATA_SCHEMA_VERSION,
     trades: [],
+    payouts: [],
     journal: {},
     notes: [],
     playbooks: [],
@@ -149,6 +151,16 @@ async function cleanupTradeScreenshots(ownerId, trades) {
   const results = await Promise.all(trades.map((trade) => deleteTradeScreenshots(ownerId, trade.id)))
   for (const result of results) {
     if (result.error) console.warn(`Could not delete trade screenshots: ${result.error.message || result.error}`)
+  }
+}
+
+async function cleanupPayoutScreenshots(ownerId, payouts) {
+  const results = await Promise.all(
+    (Array.isArray(payouts) ? payouts : []).map((payout) =>
+      deletePayoutScreenshots(ownerId, payout.id, payout.screenshots)),
+  )
+  for (const result of results) {
+    if (result.error) console.warn(`Could not delete payout screenshots: ${result.error.message || result.error}`)
   }
 }
 
@@ -181,6 +193,9 @@ function migrateData(data, fromVersion = 1) {
       migrated.backtestSnapshots ??= []
       migrated.riskCalculations ??= []
     }
+    if (version === 6) {
+      migrated.payouts ??= []
+    }
     migrated.schemaVersion = version + 1
   }
   return {
@@ -188,6 +203,7 @@ function migrateData(data, fromVersion = 1) {
     ...migrated,
     schemaVersion: DATA_SCHEMA_VERSION,
     trades: hydrateTrades(migrated.trades, false),
+    payouts: Array.isArray(migrated.payouts) ? migrated.payouts : [],
     journal: migrated.journal && typeof migrated.journal === 'object' ? migrated.journal : seededJournal(),
     notes: Array.isArray(migrated.notes) ? migrated.notes : [],
     playbooks: Array.isArray(migrated.playbooks) ? migrated.playbooks : [],
@@ -223,6 +239,9 @@ export function migrateBackup(backup) {
   }
   if (backup.riskCalculations !== undefined && (!Array.isArray(backup.riskCalculations) || backup.riskCalculations.some((item) => !item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.title !== 'string' || !item.inputs || typeof item.inputs !== 'object' || Array.isArray(item.inputs) || !item.results || typeof item.results !== 'object' || Array.isArray(item.results)))) {
     throw new Error('Backup contains an invalid risk calculation.')
+  }
+  if (backup.payouts !== undefined && (!Array.isArray(backup.payouts) || backup.payouts.some((item) => !item || typeof item !== 'object' || typeof item.date !== 'string' || !Number.isFinite(Number(item.amount)) || Number(item.amount) <= 0))) {
+    throw new Error('Backup contains an invalid payout entry.')
   }
   if (backup.journal !== undefined && (!backup.journal || typeof backup.journal !== 'object' || Array.isArray(backup.journal))) throw new Error('Backup journal data is invalid.')
   if (backup.playbookChecklists !== undefined && (!backup.playbookChecklists || typeof backup.playbookChecklists !== 'object' || Array.isArray(backup.playbookChecklists))) throw new Error('Backup playbook checklist data is invalid.')
@@ -465,13 +484,15 @@ export function DataProvider({ children }) {
         repo.getAiConversationHistory(currentUser.id),
         repo.listBacktestSnapshots(currentUser.id),
         repo.listRiskCalculations(currentUser.id),
+        repo.listPayouts(currentUser.id),
       ])
       if (!isCurrent()) return
-      const [aiHistoryResult, backtestSnapshotsResult, riskCalculationsResult] = featureResults
+      const [aiHistoryResult, backtestSnapshotsResult, riskCalculationsResult, payoutsResult] = featureResults
       const featureErrors = {}
       if (aiHistoryResult.error) featureErrors.aiHistory = aiHistoryResult.error.message
       if (backtestSnapshotsResult.error) featureErrors.backtestSnapshots = backtestSnapshotsResult.error.message
       if (riskCalculationsResult.error) featureErrors.riskCalculations = riskCalculationsResult.error.message
+      if (payoutsResult.error) featureErrors.payouts = payoutsResult.error.message
       setFeatureLoadErrors(featureErrors)
       const storedSettings = profileSettingsResult.data || {}
       const journal = Object.fromEntries((journalResult.data || []).map((entry) => [entry.date, entry]))
@@ -483,6 +504,7 @@ export function DataProvider({ children }) {
       const shouldLoadDemoData = appSettings.demoDataInitialized === false
         && !(accountsResult.data || []).length
         && !(tradesResult.data || []).length
+        && !(payoutsResult.data || []).length
         && !(journalResult.data || []).length
         && !(notesResult.data || []).length
         && !(playbooksResult.data || []).length
@@ -493,6 +515,9 @@ export function DataProvider({ children }) {
         ...dataRef.current,
         accounts: accountsResult.data || [],
         trades: (tradesResult.data || []).map((trade) => normalizeTrade(trade)),
+        payouts: payoutsResult.error
+          ? (dataUserIdRef.current === currentUser.id ? dataRef.current.payouts : [])
+          : (payoutsResult.data || []),
         journal,
         notes: notesResult.data || [],
         playbooks: playbooksResult.data || [],
@@ -1232,7 +1257,7 @@ export function DataProvider({ children }) {
     if (!ownerId || localBackup?.ownerId !== ownerId) return { error: new Error('No backup is available for this account.') }
     if (localBackup.backupError) return { error: new Error(localBackup.backupError) }
     if (!Array.isArray(localBackup.pendingSaves)) return { error: new Error('The local backup format is not valid.') }
-    const supportedKinds = new Set(['trade', 'trades', 'journal', 'note', 'playbook', 'account', 'settings', 'profile'])
+    const supportedKinds = new Set(['trade', 'trades', 'payout', 'journal', 'note', 'playbook', 'account', 'settings', 'profile'])
     if (localBackup.pendingSaves.some((saved) => !supportedKinds.has(saved?.kind) || !saved.key || !saved.value)) {
       return { error: new Error('The local backup contains an unsupported or incomplete change.') }
     }
@@ -1256,6 +1281,9 @@ export function DataProvider({ children }) {
       } else if (kind === 'trade') {
         run = () => repo.upsertTrade(ownerId, value)
         apply = (current, result) => ({ ...current, trades: [result.data, ...current.trades.filter((item) => item.id !== value.id)] })
+      } else if (kind === 'payout') {
+        run = () => repo.upsertPayout(value)
+        apply = (current, result) => ({ ...current, payouts: [result.data, ...current.payouts.filter((item) => item.id !== value.id)] })
       } else if (kind === 'journal') {
         const entry = { ...value, userId: ownerId }
         run = () => repo.upsertJournalEntry(entry)
@@ -1421,6 +1449,112 @@ export function DataProvider({ children }) {
     return 1
   }, [applyData, notify])
 
+  const addPayout = useCallback(async (payout) => {
+    const ownerId = userRef.current?.id
+    if (!ownerId) return { data: null, error: new Error('Sign in before saving a payout.') }
+    const id = payout?.id || tempId()
+    const prepared = {
+      ...payout,
+      id,
+      createdAt: payout?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }
+    applyData((current) => ({ ...current, payouts: [prepared, ...current.payouts] }))
+    const result = await enqueueSaveTask(
+      `payout:${id}`,
+      ownerId,
+      'save payout',
+      () => repo.createPayout(prepared),
+      (savedResult) => {
+        if (userRef.current?.id !== ownerId) return
+        applyData((current) => ({
+          ...current,
+          payouts: current.payouts.some((item) => item.id === id)
+            ? current.payouts.map((item) => (item.id === id ? savedResult.data : item))
+            : [savedResult.data, ...current.payouts],
+        }))
+        notify('Payout saved.')
+      },
+      'payout',
+      prepared,
+    )
+    if (result?.error && userRef.current?.id === ownerId) {
+      applyData((current) => ({ ...current, payouts: current.payouts.filter((item) => item.id !== id) }))
+    }
+    return result
+  }, [applyData, enqueueSaveTask, notify, tempId])
+
+  const updatePayout = useCallback(async (id, updates) => {
+    const ownerId = userRef.current?.id
+    if (!ownerId) return { data: null, error: new Error('Sign in before updating a payout.') }
+    const before = dataRef.current.payouts.find((item) => item.id === id)
+    if (!before) return { data: null, error: new Error('Payout not found.') }
+    const prepared = { ...before, ...updates, id, updatedAt: new Date().toISOString() }
+    applyData((current) => ({
+      ...current,
+      payouts: current.payouts.map((item) => (item.id === id ? prepared : item)),
+    }))
+    const result = await enqueueSaveTask(
+      `payout:${id}`,
+      ownerId,
+      'update payout',
+      () => repo.updatePayout(id, prepared),
+      async (savedResult) => {
+        if (userRef.current?.id !== ownerId) return
+        applyData((current) => ({
+          ...current,
+          payouts: current.payouts.some((item) => item.id === id)
+            ? current.payouts.map((item) => (item.id === id ? savedResult.data : item))
+            : [savedResult.data, ...current.payouts],
+        }))
+        const nextSet = new Set(Array.isArray(prepared.screenshots) ? prepared.screenshots : [])
+        for (const oldPath of Array.isArray(before.screenshots) ? before.screenshots : []) {
+          if (oldPath && !nextSet.has(oldPath)) {
+            const removal = await deleteScreenshot(oldPath)
+            if (removal.error) console.warn(`Could not delete removed payout screenshot: ${removal.error.message || removal.error}`)
+          }
+        }
+        notify('Payout updated.')
+      },
+      'payout',
+      prepared,
+    )
+    if (result?.error && userRef.current?.id === ownerId) {
+      applyData((current) => ({
+        ...current,
+        payouts: current.payouts.map((item) => (item.id === id ? before : item)),
+      }))
+    }
+    return result
+  }, [applyData, enqueueSaveTask, notify])
+
+  const deletePayout = useCallback(async (id) => {
+    const ownerId = userRef.current?.id
+    if (!ownerId) return { error: new Error('Sign in before deleting a payout.') }
+    const index = dataRef.current.payouts.findIndex((item) => item.id === id)
+    if (index < 0) return { error: new Error('Payout not found.') }
+    const before = dataRef.current.payouts[index]
+    applyData((current) => ({ ...current, payouts: current.payouts.filter((item) => item.id !== id) }))
+    updateSaveStatus('saving')
+    const result = await repo.deletePayout(id)
+    if (userRef.current?.id !== ownerId) return { error: new Error('The active account changed during deletion.') }
+    if (result.error) {
+      applyData((current) => {
+        if (current.payouts.some((item) => item.id === id)) return current
+        const next = [...current.payouts]
+        next.splice(Math.min(index, next.length), 0, before)
+        return { ...current, payouts: next }
+      })
+      updateSaveStatus('error')
+      notify(`Could not delete payout: ${result.error.message || 'Unknown error'}`)
+      return result
+    }
+    updateTrackedSaveStatus()
+    await cleanupPayoutScreenshots(ownerId, [before])
+    notify('Payout deleted.')
+    return { error: null }
+  }, [applyData, notify, updateSaveStatus, updateTrackedSaveStatus])
+
   const setProfile = useCallback((value) => {
     const ownerId = userRef.current?.id
     const nextValue = typeof value === 'function' ? value(dataRef.current.profile) : value
@@ -1515,8 +1649,18 @@ export function DataProvider({ children }) {
       'risk-calculation',
       'riskCalculation',
     )
-    if (backtestError || riskError) {
-      const error = backtestError || riskError
+    if (userRef.current?.id !== ownerId) return { error: new Error('The active account changed during backup import.') }
+    const payoutsError = await replaceSavedRecords(
+      'payouts',
+      migrated.payouts,
+      'payout',
+      (_owner, item) => repo.upsertPayout(item),
+      (_owner, id) => repo.deletePayout(id),
+      'payout',
+      'payout',
+    )
+    if (backtestError || riskError || payoutsError) {
+      const error = backtestError || riskError || payoutsError
       return { error }
     }
     if (historyResult?.error) return { error: historyResult.error }
@@ -1532,6 +1676,7 @@ export function DataProvider({ children }) {
     applyData((current) => ({ ...defaultData(), dark: current.dark }))
     void Promise.all([
       ...before.trades.map((trade) => repo.deleteTrade(trade.id)),
+      ...before.payouts.map((payout) => repo.deletePayout(payout.id)),
       ...before.notes.map((note) => repo.deleteNote(note.id)),
       ...before.playbooks.map((playbook) => repo.deletePlaybook(playbook.id)),
       ...before.accounts.map((account) => repo.deleteAccount(account.id)),
@@ -1544,7 +1689,10 @@ export function DataProvider({ children }) {
         applyData(before)
         notify(`Could not reset cloud data: ${failure.error.message || 'Unknown error'}`)
       } else {
-        await cleanupTradeScreenshots(ownerId, before.trades)
+        await Promise.all([
+          cleanupTradeScreenshots(ownerId, before.trades),
+          cleanupPayoutScreenshots(ownerId, before.payouts),
+        ])
         notify('Cloud data reset.')
       }
     })
@@ -1641,11 +1789,14 @@ export function DataProvider({ children }) {
     addAccount,
     updateAccount,
     deleteAccount,
+    addPayout,
+    updatePayout,
+    deletePayout,
     demoTradeCount: data.trades.filter((trade) => trade.isDemo).length,
     exportBackup,
     replaceData,
     resetAllData,
-  }), [data, setTrades, clearAllTrades, setLocalValue, setThemeChoice, setProfile, updateSettingsSlot, setPlaybooks, setJournal, setNotes, setAccounts, accountTrades, filteredTrades, stats, storageUsage, saveStatus, saveErrorMessage, localBackup, retryPendingSaves, restoreLocalBackup, flushPendingSaves, journalSaveStatus, dataLoading, dataError, featureLoadErrors, retryLoad, sidebarOpen, addTradeOpen, editingTrade, toast, notify, addTrade, updateTrade, deleteTrade, saveAiHistory, addBacktestSnapshot, deleteBacktestSnapshot, addRiskCalculation, deleteRiskCalculation, importTrades, undoImport, removeDemoTrades, loadDemoData, addAccount, updateAccount, deleteAccount, exportBackup, replaceData, resetAllData])
+  }), [data, setTrades, clearAllTrades, setLocalValue, setThemeChoice, setProfile, updateSettingsSlot, setPlaybooks, setJournal, setNotes, setAccounts, accountTrades, filteredTrades, stats, storageUsage, saveStatus, saveErrorMessage, localBackup, retryPendingSaves, restoreLocalBackup, flushPendingSaves, journalSaveStatus, dataLoading, dataError, featureLoadErrors, retryLoad, sidebarOpen, addTradeOpen, editingTrade, toast, notify, addTrade, updateTrade, deleteTrade, saveAiHistory, addBacktestSnapshot, deleteBacktestSnapshot, addRiskCalculation, deleteRiskCalculation, importTrades, undoImport, removeDemoTrades, loadDemoData, addAccount, updateAccount, deleteAccount, addPayout, updatePayout, deletePayout, exportBackup, replaceData, resetAllData])
 
   const pendingBackupForUser = user && localBackup?.ownerId === user.id && localBackup.loadedFromDisk
   const saveNotice = <>
