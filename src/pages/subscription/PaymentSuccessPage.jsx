@@ -37,7 +37,7 @@ export default function PaymentSuccessPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { subscription, hasActiveSubscription, refreshSubscription } = useSubscription()
+  const { subscription, hasActiveSubscription, isAdmin, refreshSubscription } = useSubscription()
   const requestedId = searchParams.get('requestId')
   const pendingRoute = searchParams.get('pending') === 'true' || Boolean(requestedId)
   const planFromUrl = searchParams.get('plan') || subscription?.plan || 'pro'
@@ -110,6 +110,7 @@ export default function PaymentSuccessPage() {
     }
 
     const confirmActivation = async (result) => {
+      if (isAdmin) return true
       if (!result.subscriptionActive) return false
       const currentSubscription = await refreshSubscription()
       return isActiveSubscription(currentSubscription)
@@ -272,7 +273,7 @@ export default function PaymentSuccessPage() {
       if (channel) void supabase.removeChannel(channel)
       checkNowRef.current = null
     }
-  }, [navigate, refreshSubscription, trackingRequestId, user?.id])
+  }, [isAdmin, navigate, refreshSubscription, trackingRequestId, user?.id])
 
   const handleManualCheck = useCallback(() => {
     checkNowRef.current?.()
